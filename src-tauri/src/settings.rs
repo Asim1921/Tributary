@@ -151,6 +151,10 @@ pub struct Settings {
     pub unpack_delete_archives: bool,
     /// Unpacks archives found inside an archive too.
     pub unpack_nested: bool,
+    /// What to do with downloads once they've finished, in order.
+    pub after_rules: Vec<crate::rules_after::Rule>,
+    /// Says so before a file that's been downloaded before is downloaded again.
+    pub warn_downloaded_before: bool,
 }
 
 fn default_capture_types() -> Vec<String> {
@@ -220,6 +224,8 @@ impl Default for Settings {
             unpack_into_folder: true,
             unpack_delete_archives: false,
             unpack_nested: true,
+            after_rules: Vec::new(),
+            warn_downloaded_before: true,
         }
     }
 }

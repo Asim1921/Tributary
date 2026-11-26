@@ -88,6 +88,22 @@ Tributary unpacks ZIP, 7z, RAR and tar (`.tar`, `.tar.gz`, `.tgz`) archives once
 - **Marked as from the internet**, like the archive, so Windows checks the files inside before they open.
 - RAR archives are read with RARLAB's UnRAR source, under its own licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## Rules after a download
+
+**Options > Rules** says what to do with downloads once they've finished. Each rule has **When**: a category, file types such as `pdf, docx`, sites such as `*.example.com`, a size range and a queue, all of which must match, with anything left empty matching every download. Then it has steps, which run in order:
+
+- **Rename**, by a pattern such as `{date} {name}`. The extension stays unless the pattern places `{ext}` or `{original}` itself.
+- **Move to a folder**, such as `D:\Sorted\{category}`. A folder that isn't a full path is inside the download's own.
+- **Unpack**, for archives of one kind even with unpacking after downloads turned off.
+- **Look for a published checksum and check it**, as **Find** does in the start dialog.
+- **Run a program**, waited for (up to ten minutes) before the next step. Its arguments can use `{file}`, `{folder}`, `{name}` and `{url}`: quote them, as in `"{file}"`. It's run directly, not through a command prompt.
+
+Names and folders can use `{name}`, `{ext}`, `{original}`, `{date}`, `{time}`, `{year}`, `{month}`, `{site}` and `{category}`; each is made safe for a file name first, so nothing in a site's name can lead to another folder. Rules run once a download has settled: after its checksum check, after its sound is joined in, after it's unpacked. A step that fails, such as a program ending with an error, stops the rest, and the file stays where the last good step left it. The list then says **Complete, a rule failed**, and **Properties** shows what each step did.
+
+## Downloaded before?
+
+Tributary remembers what it has downloaded, including downloads since removed from the list. When a file is downloaded again, by the same address or with the same name and size from another one, the start dialog says when, and where it went (after any rules moved it), and the Link Collector marks it **Downloaded before**. Nothing is stopped: it's only said. **Options > Downloads** turns this off and can forget the history.
+
 ## Mirrors and Metalinks
 
 - **Mirrors.** If a file is on more than one server, put the other addresses in **Properties > Mirrors**, one a line. Parts of the file then come from all of them at once, with each new connection going to whichever server is least busy. A mirror that fails, or turns out to hold a file of another size, is left out and the others carry on. Cookies and logins only ever go to the file's own site. Mirrors don't check each other's contents, so add a checksum when you can.

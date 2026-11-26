@@ -2,10 +2,17 @@
   import { sayError, t } from '../lib/locale.svelte';
   import { untrack } from 'svelte';
 
-  import { LOGIN_NEEDED, findChecksum, inspectUrl, pickFolder, suggestCategory } from '../lib/api';
+  import {
+    LOGIN_NEEDED,
+    downloadedBefore,
+    findChecksum,
+    inspectUrl,
+    pickFolder,
+    suggestCategory,
+  } from '../lib/api';
   import { NOT_A_CHECKSUM, looksLikeChecksum } from '../lib/checksum';
-  import { formatBytes } from '../lib/format';
-  import type { AddRequest, Category, FileInfo, Queue } from '../lib/types';
+  import { formatBytes, formatDate } from '../lib/format';
+  import type { AddRequest, Category, FileInfo, PreviousDownload, Queue } from '../lib/types';
   import Modal from './Modal.svelte';
 
   interface Props {
@@ -35,6 +42,8 @@
   }: Props = $props();
 
   let info = $state<FileInfo | null>(null);
+  /** When this file was downloaded before, if it was. */
+  let before = $state<PreviousDownload | null>(null);
   let problem = $state<string | null>(null);
   let checking = $state(true);
   let fileName = $state('');
@@ -73,6 +82,7 @@
 
       info = found;
       if (!nameEdited) fileName = suggestedName || found.fileName;
+      before = await downloadedBefore(url, found.fileName, found.size).catch(() => null);
 
       const suggestion = await suggestCategory(fileName || found.fileName, url);
       if (!categoryEdited) category = suggestion.name ?? '';
@@ -180,6 +190,16 @@
         <button type="button" disabled={checking || !username} onclick={check}>{t('Try again')}</button>
       </div>
     </div>
+  {/if}
+
+  {#if before}
+    <p class="warning" id="start-downloaded-before" role="status">
+      {before.sameAddress
+        ? t('You downloaded this before, on {date}.', { date: formatDate(before.finishedAt) })
+        : t('A file with this name and size was downloaded before, on {date}.', { date: formatDate(before.finishedAt) })}
+      <span class="selectable">{before.path}</span>
+      {before.exists ? t('It’s still there.') : t('It’s no longer there.')}
+    </p>
   {/if}
 
   {#if info?.isWebPage}

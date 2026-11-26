@@ -40,6 +40,14 @@ fn scanner_command(scanner: &str, arguments: &str, file: &Path) -> Command {
     command
 }
 
+/// A program with arguments passed exactly as given, without a console window. For the
+/// "run a program" rule, whose arguments the user writes and quotes.
+pub fn program_with(program: &str, arguments: &str) -> Command {
+    let mut command = Command::new(program);
+    command.raw_arg(arguments).creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
 /// Scans a file and waits for the result. A scanner reports what it found through its
 /// exit code, where 0 means clean.
 pub fn scan(scanner: &str, arguments: &str, file: &Path) -> ScanResult {

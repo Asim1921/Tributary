@@ -2,10 +2,11 @@
   import { sayError, t } from '../lib/locale.svelte';
   import { untrack } from 'svelte';
 
-  import { pickFolder } from '../lib/api';
+  import { pickFolder, ruleLog } from '../lib/api';
+  import { describeLogEntry } from '../lib/rules';
   import { NOT_A_CHECKSUM, looksLikeChecksum } from '../lib/checksum';
   import { checksumText, displayName, formatBytes, formatDate, statusText } from '../lib/format';
-  import type { DownloadRow, EditRequest } from '../lib/types';
+  import type { DownloadRow, EditRequest, RuleLogEntry } from '../lib/types';
   import Modal from './Modal.svelte';
 
   interface Props {
@@ -30,6 +31,16 @@
       .map((line) => line.trim())
       .filter(Boolean);
   const checksumOk = $derived(looksLikeChecksum(checksum));
+
+  /** What the rules did to this download, if any ran. */
+  let ruleSteps = $state<RuleLogEntry[]>([]);
+  // Read once, as the fields above are.
+  untrack(() => {
+    if (row.kind === 'torrent') return;
+    ruleLog(row.id)
+      .then((steps) => (ruleSteps = steps))
+      .catch(() => {});
+  });
 
   const running = $derived(row.state === 'running');
   const completed = $derived(row.state === 'completed');
@@ -74,6 +85,16 @@
     {#if row.checksum}
       <dt>{t('Checksum')}</dt>
       <dd class:error-text={row.checksumMatches === false}>{checksumText(row)}</dd>
+    {/if}
+    {#if ruleSteps.length > 0}
+      <dt>{t('Rules')}</dt>
+      <dd>
+        <ul class="rule-log" id="properties-rule-log">
+          {#each ruleSteps as entry, index (index)}
+            <li class:error-text={!entry.ok}>{describeLogEntry(entry)}</li>
+          {/each}
+        </ul>
+      </dd>
     {/if}
   </dl>
 

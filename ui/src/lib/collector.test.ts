@@ -14,6 +14,7 @@ function link(id: number, extra: Partial<CollectedLink> = {}): CollectedLink {
     problem: null,
     site: null,
     inList: false,
+    seenBefore: false,
     ...extra,
   };
 }

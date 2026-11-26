@@ -20,11 +20,14 @@
     appLanguage,
     archivePasswords,
     setArchivePasswords,
+    forgetHistory,
   } from '../lib/api';
   import { columnById, resolveColumns } from '../lib/columns';
   import { moveItem, resolveToolbar, TOOLBAR_BUTTONS } from '../lib/toolbar';
   import type { ColumnSetting, PhoneStatus, Settings } from '../lib/types';
+  import { downloads } from '../lib/downloads.svelte';
   import Modal from './Modal.svelte';
+  import RulesEditor from './RulesEditor.svelte';
 
   interface Props {
     settings: Settings;
@@ -93,6 +96,7 @@
     | 'categories'
     | 'security'
     | 'archives'
+    | 'rules'
     | 'phone'
     | 'sounds'
     | 'columns'
@@ -108,6 +112,7 @@
     { id: 'categories', label: mark('Categories') },
     { id: 'security', label: mark('Security') },
     { id: 'archives', label: mark('Archives') },
+    { id: 'rules', label: mark('Rules') },
     { id: 'phone', label: mark('Phone') },
     { id: 'sounds', label: mark('Sounds') },
     { id: 'columns', label: mark('Columns') },
@@ -247,6 +252,8 @@
     if (chosen) category.folder = chosen;
   }
 
+  let historyForgotten = $state(false);
+
   /** The saved archive passwords, one per line, as loaded and as edited. */
   let passwordsLoaded = '';
   let passwordsText = $state('');
@@ -339,6 +346,16 @@
       </div>
       <p class="note">{t('Exports never include passwords.')}</p>
     {:else if tab === 'downloads'}
+      <label class="check">
+        <input id="options-warn-before" type="checkbox" bind:checked={draft.warnDownloadedBefore} />
+        {t('Say so before downloading a file again that was downloaded before')}
+      </label>
+      <p class="note">
+        <button type="button" onclick={() => void forgetHistory().then(() => (historyForgotten = true))}>
+          {t('Forget download history')}
+        </button>
+        {#if historyForgotten}{t('Forgotten.')}{/if}
+      </p>
       <div class="block">
         <label class="field" for="options-folder">{t('Default folder')}</label>
         <div class="folder-row">
@@ -703,6 +720,8 @@
         {t('Kept in Windows Credential Manager. The one that opened an archive from a site is tried first on that site.')}
       </p>
       {#if passwordsProblem}<p class="error-text" role="alert">{passwordsProblem}</p>{/if}
+    {:else if tab === 'rules'}
+      <RulesEditor bind:rules={draft.afterRules} categories={draft.categories} queues={downloads.queues} />
     {:else if tab === 'sounds'}
       {#each SOUND_EVENTS as item (item.key)}
         <div class="block">

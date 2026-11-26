@@ -58,6 +58,8 @@ pub struct AppState {
     pub grabber: Grabber,
     pub collector: crate::collector::Collector,
     pub unpacking: crate::unpacking::Unpacking,
+    pub rules: crate::rules_after::Rules,
+    pub history: crate::history::History,
 }
 
 impl AppState {
@@ -321,6 +323,8 @@ pub struct DownloadView {
     finishing: Option<&'static str>,
     /// How unpacking this archive went, if it's one.
     unpack: Option<crate::unpacking::UnpackView>,
+    /// Whether a rule that ran on it failed, if any ran.
+    rules_failed: Option<bool>,
     /// The download failed because its link no longer works, which a fresh one would fix.
     link_expired: bool,
     /// Waiting for the browser to hand over a fresh link.
@@ -357,6 +361,7 @@ impl DownloadView {
             checking: false,
             finishing: None,
             unpack: None,
+            rules_failed: None,
             link_expired: false,
             awaiting_link: false,
             mirrors: Vec::new(),
@@ -460,6 +465,7 @@ impl From<Download> for DownloadView {
             checking: false,
             finishing: None,
             unpack: None,
+            rules_failed: None,
             link_expired,
             awaiting_link: false,
             mirrors: download.mirrors,
@@ -689,10 +695,12 @@ pub async fn list_downloads(
                 download.id.0,
                 finishing == Some(crate::unpacking::UNPACKING_LABEL),
             );
+            let rules_failed = state.rules.failed(download.id.0);
             DownloadView {
                 checking,
                 finishing,
                 unpack,
+                rules_failed,
                 awaiting_link,
                 ..DownloadView::from(download).with_sound(sound.as_ref())
             }
@@ -1342,6 +1350,7 @@ pub async fn remove_download(
         .await
         .map_err(text)?;
     state.unpacking.forget(id);
+    state.rules.forget(id);
     Ok(())
 }
 

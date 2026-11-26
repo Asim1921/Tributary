@@ -255,6 +255,7 @@
               </label>
               {#if link.site}<span class="site">{link.site}</span>{/if}
               {#if link.inList}<span class="site" title={t('This address is already in the download list')}>{t('In the list')}</span>{/if}
+              {#if link.seenBefore && !link.inList}<span class="site" title={t('This file was downloaded before')}>{t('Downloaded before')}</span>{/if}
               <span class="size">{link.size === null ? '' : formatBytes(link.size)}</span>
               <span class="status" title={link.problem ?? ''}>{statusLabel(link)}</span>
             </li>

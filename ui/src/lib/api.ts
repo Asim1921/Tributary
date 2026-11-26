@@ -30,6 +30,8 @@ import type {
   LinkPackage,
   CollectorAdded,
   UnpackFinished,
+  RuleLogEntry,
+  PreviousDownload,
 } from './types';
 
 /** What the app says when a server wants a login it doesn't have. */
@@ -227,3 +229,9 @@ export const setArchivePasswords = (passwords: string[]) =>
   invoke<void>('set_archive_passwords', { passwords });
 export const onUnpackFinished = (handler: (event: UnpackFinished) => void): Promise<UnlistenFn> =>
   listen<UnpackFinished>('unpack-finished', (event) => handler(event.payload));
+
+// Rules after a download, and the download history
+export const ruleLog = (id: number) => invoke<RuleLogEntry[]>('rule_log', { id });
+export const downloadedBefore = (url: string, name: string | null, size: number | null) =>
+  invoke<PreviousDownload | null>('downloaded_before', { url, name, size });
+export const forgetHistory = () => invoke<void>('forget_history');

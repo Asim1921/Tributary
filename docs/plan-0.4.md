@@ -47,7 +47,8 @@ New features have to work on all three systems. Windows-only calls stay behind a
 - **Rules** in Options: *when* (category, site, file type, size or queue matches) → *then* any of: unpack, rename by a pattern (`{name} {date} {site}`), move to a folder, convert (an M22 preset), check the checksum, run a program with the file's path.
 - Rules apply in order, a log shows what each one did, and a failed step leaves the file where it is.
 - **Already downloaded?** A history of addresses and finished checksums warns before the same file is downloaded twice.
-- Where it fits: a new `src-tauri/src/rules_after.rs` that takes over from the fixed sequence in `finishing.rs::finish_files`. It reuses the existing category rules in `rules.rs` for the *when* part.
+- Where it fits: `src-tauri/src/rules_after.rs`, run once a download has settled (after its checksum, video finishing and unpacking). `finishing.rs` is video finishing and stays as it is. It reuses `rules.rs`'s site patterns for the *when* part.
+- Done 2026-11-27. The *convert* step comes with M22's presets.
 
 ### M22: Media toolbox
 - **Convert** finished or existing files with ffmpeg presets: MP4 (H.264/AAC), MP3, a phone-friendly size, a smaller file at the same look, sound alone, a GIF from a section. It uses the ffmpeg already found in `video.rs` and the section and cut code from M14. A progress bar is read from ffmpeg's `-progress` output.

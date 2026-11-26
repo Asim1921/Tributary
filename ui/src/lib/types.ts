@@ -37,6 +37,8 @@ export interface Download {
   finishing?: string | null;
   /** How unpacking this archive went, if it's one. */
   unpack?: UnpackView | null;
+  /** Whether a rule that ran on it failed, if any ran. */
+  rulesFailed?: boolean | null;
   /** It failed because its link no longer works, which a fresh one would fix. */
   linkExpired?: boolean;
   /** Waiting for the browser to hand over a fresh link. */
@@ -133,6 +135,10 @@ export interface Settings {
   unpackDeleteArchives: boolean;
   /** Unpacks archives found inside an archive too. */
   unpackNested: boolean;
+  /** What to do with downloads once they've finished, in order. */
+  afterRules: AfterRule[];
+  /** Says so before a file downloaded before is downloaded again. */
+  warnDownloadedBefore: boolean;
   closeToTray: boolean;
   startWithWindows: boolean;
   columns: ColumnSetting[];
@@ -385,6 +391,8 @@ export interface CollectedLink {
   site: string | null;
   /** The same address is already in the download list. */
   inList: boolean;
+  /** It was downloaded before: by this address, or by its name and size. */
+  seenBefore: boolean;
 }
 
 /** Links in the Link Collector that belong together. */
@@ -421,4 +429,46 @@ export interface UnpackFinished {
   problem: string | null;
   /** Asked for from the list, so a failure is shown rather than only listed. */
   asked: boolean;
+}
+
+/** When a rule applies. Parts left empty match anything. */
+export interface RuleConditions {
+  categories: string[];
+  sites: string[];
+  extensions: string[];
+  minMb: number | null;
+  maxMb: number | null;
+  queue: number | null;
+}
+
+/** One step of a rule. */
+export type RuleAction =
+  | { kind: 'unpack' }
+  | { kind: 'rename'; pattern: string }
+  | { kind: 'move'; folder: string }
+  | { kind: 'findChecksum' }
+  | { kind: 'run'; program: string; arguments: string };
+
+/** What to do with downloads once they've finished. */
+export interface AfterRule {
+  name: string;
+  enabled: boolean;
+  when: RuleConditions;
+  then: RuleAction[];
+}
+
+/** What one step of a rule did to a download. */
+export interface RuleLogEntry {
+  rule: string;
+  action: RuleAction['kind'];
+  ok: boolean;
+  detail: string | null;
+}
+
+/** A file downloaded before. */
+export interface PreviousDownload {
+  finishedAt: number;
+  path: string;
+  exists: boolean;
+  sameAddress: boolean;
 }

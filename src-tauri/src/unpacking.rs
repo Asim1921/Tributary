@@ -323,7 +323,7 @@ pub fn after_download(app: &AppHandle, id: DownloadId) {
     start(app, first, ids, None, false, site, false);
 }
 
-/// Unpacks an archive in the background.
+/// Unpacks an archive in the background, then lets the rules that wait for it run.
 fn start(
     app: &AppHandle,
     first: PathBuf,
@@ -345,91 +345,161 @@ fn start(
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let settings = state.settings_snapshot();
-        let mut saved = Passwords::load();
-        let passwords = match &password {
-            Some(given) => vec![given.clone()],
-            None => saved.for_site(site.as_deref()),
-        };
-
-        let result = unpack_with_nested(&first, &settings, &passwords, &state.unpacking.stop, 0);
-
-        // Unpacking on its own, a part not there yet only means it hasn't been added yet:
-        // the part finishing later starts it again. Asked for, it's said.
-        if !asked && matches!(result, Err(archive::Error::MissingPart(_))) {
-            state.unpacking.running().remove(&first);
-            for id in &ids {
-                state.finish_joining(*id);
-            }
-            let _ = app.emit("queues-changed", ());
-            return;
-        }
-        let record = match result {
-            Ok(done) => {
-                if let Some(opened) = &done.password {
-                    let mut changed = false;
-                    if remember && !saved.list.contains(opened) {
-                        saved.list.push(opened.clone());
-                        changed = true;
-                    }
-                    if let Some(site) = &site
-                        && saved.sites.get(site) != Some(opened)
-                    {
-                        saved.sites.insert(site.clone(), opened.clone());
-                        changed = true;
-                    }
-                    if changed {
-                        let _ = saved.save();
-                    }
-                }
-                Record {
-                    outcome: Outcome::Done,
-                    folder: Some(done.folder),
-                    problem: None,
-                    files: done.files,
-                    left_out: done.left_out,
-                }
-            }
-            Err(archive::Error::NeedsPassword | archive::Error::WrongPassword) => Record {
-                outcome: Outcome::NeedsPassword,
-                folder: None,
-                problem: Some(if password.is_some() {
-                    text!("that password doesn't open it")
-                } else {
-                    text!("the archive needs a password")
-                }),
-                files: 0,
-                left_out: 0,
-            },
-            Err(error) => Record {
-                outcome: Outcome::Failed,
-                folder: None,
-                problem: Some(describe(&error)),
-                files: 0,
-                left_out: 0,
-            },
-        };
-
-        // A stop as the app closes isn't an outcome to remember.
-        if record.problem.as_deref() != Some(STOPPED) {
-            state.unpacking.record(&ids, &record);
-        }
+        let record = run(&app, &first, &ids, password, remember, site, asked);
         state.unpacking.running().remove(&first);
         for id in &ids {
             state.finish_joining(*id);
         }
-        let _ = app.emit(
-            "unpack-finished",
-            FinishedPayload {
-                id: ids.first().copied().unwrap_or_default(),
-                outcome: record.outcome,
-                name: name_of(&first),
-                problem: record.problem,
-                asked,
-            },
-        );
+        if let Some(record) = &record {
+            let _ = app.emit(
+                "unpack-finished",
+                FinishedPayload {
+                    id: ids.first().copied().unwrap_or_default(),
+                    outcome: record.outcome,
+                    name: name_of(&first),
+                    problem: record.problem.clone(),
+                    asked,
+                },
+            );
+            for id in &ids {
+                crate::rules_after::settled(&app, DownloadId(*id));
+            }
+        }
         let _ = app.emit("queues-changed", ());
     });
+}
+
+/// Unpacks an archive here and now, and records how it went. `None` when it's to be
+/// tried again later: unpacking on its own, a part not there yet only means it hasn't
+/// been added yet, and the part finishing later starts it again. Asked for, it's said.
+fn run(
+    app: &AppHandle,
+    first: &Path,
+    ids: &[i64],
+    password: Option<String>,
+    remember: bool,
+    site: Option<String>,
+    asked: bool,
+) -> Option<Record> {
+    let state = app.state::<AppState>();
+    let settings = state.settings_snapshot();
+    let mut saved = Passwords::load();
+    let passwords = match &password {
+        Some(given) => vec![given.clone()],
+        None => saved.for_site(site.as_deref()),
+    };
+
+    let result = unpack_with_nested(first, &settings, &passwords, &state.unpacking.stop, 0);
+    if !asked && matches!(result, Err(archive::Error::MissingPart(_))) {
+        return None;
+    }
+    let record = match result {
+        Ok(done) => {
+            if let Some(opened) = &done.password {
+                let mut changed = false;
+                if remember && !saved.list.contains(opened) {
+                    saved.list.push(opened.clone());
+                    changed = true;
+                }
+                if let Some(site) = &site
+                    && saved.sites.get(site) != Some(opened)
+                {
+                    saved.sites.insert(site.clone(), opened.clone());
+                    changed = true;
+                }
+                if changed {
+                    let _ = saved.save();
+                }
+            }
+            Record {
+                outcome: Outcome::Done,
+                folder: Some(done.folder),
+                problem: None,
+                files: done.files,
+                left_out: done.left_out,
+            }
+        }
+        Err(archive::Error::NeedsPassword | archive::Error::WrongPassword) => Record {
+            outcome: Outcome::NeedsPassword,
+            folder: None,
+            problem: Some(if password.is_some() {
+                text!("that password doesn't open it")
+            } else {
+                text!("the archive needs a password")
+            }),
+            files: 0,
+            left_out: 0,
+        },
+        Err(error) => Record {
+            outcome: Outcome::Failed,
+            folder: None,
+            problem: Some(describe(&error)),
+            files: 0,
+            left_out: 0,
+        },
+    };
+
+    // A stop as the app closes isn't an outcome to remember.
+    if record.problem.as_deref() != Some(STOPPED) {
+        state.unpacking.record(ids, &record);
+    }
+    Some(record)
+}
+
+/// Unpacks a download here and now, for a rule. Returns what came out, or why not.
+pub fn unpack_now(app: &AppHandle, id: DownloadId) -> Result<Record, String> {
+    let state = app.state::<AppState>();
+    if let Some(record) = state
+        .unpacking
+        .records()
+        .get(&id.0)
+        .filter(|record| record.outcome == Outcome::Done)
+    {
+        return Ok(record.clone());
+    }
+    let downloads = state.engine.list().map_err(|error| error.to_string())?;
+    let download = downloads
+        .iter()
+        .find(|download| download.id == id)
+        .ok_or(en!("the download no longer exists"))?;
+    let path = download
+        .final_path
+        .clone()
+        .filter(|path| path.exists())
+        .ok_or(en!("the file isn't there any more"))?;
+    if !archive::is_archive(&name_of(&path)) {
+        return Err(text!("this file isn't an archive Tributary can unpack"));
+    }
+    let first = first_part(&path)
+        .ok_or_else(|| text!("the first part of this archive isn't in its folder"))?;
+    let ids: Vec<i64> = members(&downloads, &path)
+        .iter()
+        .map(|part| part.id.0)
+        .collect();
+    let site = url::Url::parse(&download.url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned));
+    if !state.unpacking.running().insert(first.clone()) {
+        return Err(text!("this archive is being unpacked already"));
+    }
+    let record = run(app, &first, &ids, None, false, site, true);
+    state.unpacking.running().remove(&first);
+    let _ = app.emit("queues-changed", ());
+    match record {
+        Some(record) if record.outcome == Outcome::Done => Ok(record),
+        Some(record) => Err(record
+            .problem
+            .unwrap_or_else(|| text!("the archive is damaged or incomplete"))),
+        None => Err(text!("the archive is damaged or incomplete")),
+    }
+}
+
+/// Whether a download has been unpacked, or tried and given up on, so rules can follow.
+pub fn has_outcome(app: &AppHandle, id: i64) -> bool {
+    app.state::<AppState>()
+        .unpacking
+        .records()
+        .contains_key(&id)
 }
 
 const STOPPED: &str = en!("unpacking was stopped");

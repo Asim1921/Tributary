@@ -60,6 +60,9 @@ pub struct Link {
     /// The same address is already in the download list.
     #[serde(default)]
     pub in_list: bool,
+    /// It was downloaded before: by this address, or by its name and size.
+    #[serde(default)]
+    pub seen_before: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +175,7 @@ impl Collection {
                 id,
                 site: engine::share::site_of(&url).map(|site| site.name().to_owned()),
                 in_list: in_list.contains(&url),
+                seen_before: false,
                 url,
                 name: None,
                 size: None,
@@ -204,7 +208,9 @@ impl Collection {
                 size,
                 resumable,
                 page,
+                seen_before,
             } => {
+                link.seen_before = seen_before;
                 link.name = Some(name).filter(|name| !name.is_empty());
                 link.size = size;
                 link.resumable = resumable;
@@ -369,6 +375,7 @@ pub enum Checked {
         size: Option<u64>,
         resumable: bool,
         page: bool,
+        seen_before: bool,
     },
     Failed(String),
 }
@@ -560,12 +567,20 @@ async fn check(app: &AppHandle, id: u64, url: &str) -> Checked {
     let login = state.site_login_for(url);
     let inspected = tokio::time::timeout(CHECK_TIME, state.engine.inspect(url, &headers, login));
     match inspected.await {
-        Ok(Ok(info)) => Checked::File {
-            name: info.file_name,
-            size: info.size,
-            resumable: info.resumable,
-            page: info.is_web_page,
-        },
+        Ok(Ok(info)) => {
+            let seen_before = state.settings_snapshot().warn_downloaded_before
+                && state
+                    .history
+                    .find(url, &info.file_name, info.size)
+                    .is_some();
+            Checked::File {
+                name: info.file_name,
+                size: info.size,
+                resumable: info.resumable,
+                page: info.is_web_page,
+                seen_before,
+            }
+        }
         Ok(Err(error)) => Checked::Failed(error.to_string()),
         Err(_) => Checked::Failed(text!("the server took too long to answer")),
     }
@@ -741,6 +756,7 @@ mod tests {
             size: Some(100),
             resumable: true,
             page: false,
+            seen_before: false,
         }
     }
 

@@ -85,6 +85,7 @@ export function statusText(download: Download): string {
   if (download.state === 'completed' && download.checksumMatches === false) {
     return t("Checksum doesn't match");
   }
+  if (download.state === 'completed' && download.rulesFailed) return t('Complete, a rule failed');
   if (download.state === 'completed' && download.unpack) {
     switch (download.unpack.state) {
       case 'unpacking':

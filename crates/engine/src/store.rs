@@ -497,9 +497,15 @@ impl Store {
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned());
+        // A file moved to another folder takes its download with it.
+        let folder = path
+            .parent()
+            .map(|folder| folder.to_string_lossy().into_owned());
         self.lock().execute(
-            "UPDATE downloads SET final_path = ?2, file_name = ?3, size = ?4 WHERE id = ?1",
-            params![id.0, path.to_string_lossy(), name, size as i64],
+            "UPDATE downloads
+             SET final_path = ?2, file_name = ?3, size = ?4, dest_dir = COALESCE(?5, dest_dir)
+             WHERE id = ?1",
+            params![id.0, path.to_string_lossy(), name, size as i64, folder],
         )?;
         Ok(())
     }

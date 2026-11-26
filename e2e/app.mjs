@@ -1101,6 +1101,115 @@ try {
     await inOptions('Archives', () => page.locator('#options-unpack').check());
   });
 
+  /** Adds a rule in Options > Rules: the file types it's for, and its steps. */
+  async function addRule(name, types, steps) {
+    await inOptions('Rules', async () => {
+      await page.locator('#options-add-rule').click();
+      const rule = page.locator('#options-rules li.rule').last();
+      await rule.getByLabel('Rule name').fill(name);
+      await rule.getByLabel('File types').fill(types);
+      await rule.getByLabel('File types').blur();
+      for (const [kind, fill] of steps) {
+        await rule.getByLabel('Step to add').selectOption(kind);
+        await rule.getByRole('button', { name: 'Add step' }).click();
+        const step = rule.locator('li.step').last();
+        for (const [label, value] of Object.entries(fill)) await step.getByLabel(label, { exact: true }).fill(value);
+      }
+    });
+  }
+
+  async function removeRules() {
+    await inOptions('Rules', async () => {
+      while ((await page.locator('#options-rules li.rule').count()) > 0) {
+        await page.locator('#options-rules li.rule').first().getByRole('button', { name: 'Delete' }).click();
+      }
+    });
+  }
+
+  /** The rule log in a download's properties. */
+  async function ruleLogOf(name) {
+    await rowFor(page, name).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Properties' }).click();
+    // The log is read once the dialog opens.
+    await page.locator('#properties-rule-log li').first().waitFor();
+    const log = await page.locator('#properties-rule-log li').allInnerTexts();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    return log;
+  }
+
+  await step('a rule renames a finished document and moves it into a folder by its category', async () => {
+    await inOptions('Downloads', () =>
+      page.getByLabel('Show a message when a download finishes').uncheck(),
+    );
+    await addRule('Sort PDFs', 'pdf', [
+      ['rename', { 'New name': '{date} {name}' }],
+      ['move', { 'Folder to move to': 'Sorted\\{category}' }],
+    ]);
+    const saved = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8'));
+    assert.equal(saved.afterRules[0].then[1].folder, 'Sorted\\{category}');
+
+    await addThroughDialogs(page, `${BASE}/file/1M.pdf?filename=quarterly.pdf`);
+    const today = new Date().toLocaleDateString('sv');
+    const name = `${today} quarterly.pdf`;
+    await rowFor(page, name).getByText('Complete', { exact: true }).waitFor({ timeout: 20_000 });
+    const log = await ruleLogOf(name);
+    const moved = join(downloadDir, 'Sorted', 'Documents', name);
+    assert.ok(existsSync(moved), `not moved: ${JSON.stringify(log)}`);
+    assert.equal(await sha256(moved), expectedSha256('1M.pdf'));
+    assert.ok(!existsSync(join(downloadDir, 'quarterly.pdf')), 'the original stayed behind');
+    assert.match(zoneOf(moved) ?? '', /ZoneId=3/);
+
+    assert.deepEqual(log, [
+      `Sort PDFs, Rename: renamed to ${name}`,
+      `Sort PDFs, Move to a folder: moved to ${join(downloadDir, 'Sorted', 'Documents')}`,
+    ]);
+  });
+
+  await step('a rule runs a program and waits for it, and a step that fails stops the rest', async () => {
+    await removeRules();
+    await addRule('Copy notes', 'txt', [
+      ['run', { Program: 'C:\\Windows\\System32\\cmd.exe', Arguments: '/c copy "{file}" "{folder}\\copied-by-rule.txt"' }],
+      ['run', { Program: 'C:\\Windows\\System32\\cmd.exe', Arguments: '/c exit 3' }],
+      ['rename', { 'New name': 'never {name}' }],
+    ]);
+    await addThroughDialogs(page, `${BASE}/file/2K.txt?filename=minutes.txt`);
+    await rowFor(page, 'minutes.txt').getByText('Complete, a rule failed').waitFor({ timeout: 20_000 });
+    assert.equal(await sha256(join(downloadDir, 'copied-by-rule.txt')), expectedSha256('2K.txt'));
+    assert.ok(existsSync(join(downloadDir, 'minutes.txt')), 'the file was renamed after the failure');
+
+    const log = await ruleLogOf('minutes.txt');
+    assert.deepEqual(log, [
+      'Copy notes, Run a program: the program finished',
+      'Copy notes, Run a program: the program ended with code 3',
+    ]);
+    await removeRules();
+  });
+
+  await step('a file downloaded before is pointed out, by its address or its name and size', async () => {
+    await addThroughDialogs(page, `${BASE}/file/1M.again`);
+    await rowFor(page, '1M.again').getByText('Complete', { exact: true }).waitFor();
+
+    const ask = async (url) => {
+      await page.getByRole('button', { name: 'Add URL' }).first().click();
+      await page.getByLabel('Address').fill(url);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByLabel('Save as').waitFor();
+      await sleep(800);
+      const text = (await page.locator('#start-downloaded-before').count())
+        ? await page.locator('#start-downloaded-before').innerText()
+        : null;
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      return text;
+    };
+    assert.match((await ask(`${BASE}/file/1M.again`)) ?? '', /You downloaded this before/);
+    assert.match((await ask(`${BASE}/file/1M.again?run=mirror`)) ?? '', /A file with this name and size/);
+    assert.equal(await ask(`${BASE}/file/1M.never-before`), null);
+
+    await inOptions('Downloads', () => page.locator('#options-warn-before').uncheck());
+    assert.equal(await ask(`${BASE}/file/1M.again`), null);
+    await inOptions('Downloads', () => page.locator('#options-warn-before').check());
+  });
+
   await step('a file that only looks like an archive is listed as such, and Unpack says why', async () => {
     await addThroughDialogs(page, `${BASE}/file/1M.fakezip?filename=notreally.zip`);
     await rowFor(page, 'notreally.zip').getByText("Complete, couldn't unpack").waitFor({ timeout: 20_000 });

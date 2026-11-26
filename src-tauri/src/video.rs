@@ -858,6 +858,7 @@ pub fn finish_if_ready(app: &AppHandle, id: DownloadId) {
             let _ = fs::remove_file(file);
         }
         state.finish_joining(job.video.id.0);
+        crate::rules_after::settled(&handle, job.video.id);
         crate::notices::finished(&handle, job.video.id);
         if let Err(problem) = finished {
             let _ = handle.emit("video-problem", problem);

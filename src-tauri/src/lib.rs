@@ -8,10 +8,12 @@ mod collector;
 mod commands;
 mod data;
 mod finishing;
+mod history;
 mod notices;
 mod phone;
 mod refresh;
 mod rules;
+mod rules_after;
 mod scanner;
 mod secrets;
 mod settings;
@@ -422,6 +424,7 @@ pub(crate) fn check_checksum(app: &AppHandle, id: DownloadId) {
         notices::finished(&handle, id);
         // An archive is unpacked once it's known to be right.
         unpacking::after_download(&handle, id);
+        rules_after::settled(&handle, id);
         if let Ok(Some(matches)) = result {
             if !matches {
                 play_event_sound(&handle, |sounds| &sounds.failed);
@@ -502,6 +505,8 @@ fn forward_events(app: AppHandle, engine: &Engine) {
                         video::finish_if_ready(&app, id);
                         // Waits for the checksum check, if one has just begun.
                         unpacking::after_download(&app, id);
+                        // Waits for all of the above.
+                        rules_after::settled(&app, id);
                     }
                     let _ = app.emit(
                         "download-state",
@@ -581,8 +586,38 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         grabber: Grabber::open(data_dir.join("projects.json")),
         collector: collector::Collector::open(data_dir.join("collector.json")),
         unpacking: unpacking::Unpacking::open(data_dir.join("unpacked.json")),
+        rules: rules_after::Rules::open(data_dir.join("rules-log.json")),
+        history: history::History::open(data_dir.join("history.json")),
     });
     app.state::<AppState>().attach_site_logins();
+    // The download history starts from what's already finished in the list.
+    {
+        let state = app.state::<AppState>();
+        state.history.seed(|| {
+            state
+                .engine
+                .list()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|download| download.state == State::Completed)
+                .filter_map(|download| {
+                    let path = download.final_path?;
+                    Some(history::Entry {
+                        name: download.file_name.unwrap_or_else(|| {
+                            path.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned()
+                        }),
+                        url: download.url,
+                        size: download.size,
+                        finished_at: download.completed_at.unwrap_or_default(),
+                        path,
+                    })
+                })
+                .collect()
+        });
+    }
     build_tray(app)?;
 
     app.manage(Mutex::new(updates::Pending::default()));
@@ -695,6 +730,9 @@ pub fn run() {
             unpacking::open_unpacked,
             unpacking::archive_passwords,
             unpacking::set_archive_passwords,
+            rules_after::rule_log,
+            history::downloaded_before,
+            history::forget_history,
             commands::inspect_url,
             commands::add_download,
             commands::pause_download,
