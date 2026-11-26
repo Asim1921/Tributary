@@ -39,6 +39,8 @@ export interface Download {
   unpack?: UnpackView | null;
   /** Whether a rule that ran on it failed, if any ran. */
   rulesFailed?: boolean | null;
+  /** How far converting it has got, while it's being converted. */
+  converting?: number | null;
   /** It failed because its link no longer works, which a fresh one would fix. */
   linkExpired?: boolean;
   /** Waiting for the browser to hand over a fresh link. */
@@ -447,7 +449,8 @@ export type RuleAction =
   | { kind: 'rename'; pattern: string }
   | { kind: 'move'; folder: string }
   | { kind: 'findChecksum' }
-  | { kind: 'run'; program: string; arguments: string };
+  | { kind: 'run'; program: string; arguments: string }
+  | { kind: 'convert'; preset: import('./convert').Preset; replace: boolean };
 
 /** What to do with downloads once they've finished. */
 export interface AfterRule {

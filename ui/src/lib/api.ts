@@ -235,3 +235,19 @@ export const ruleLog = (id: number) => invoke<RuleLogEntry[]>('rule_log', { id }
 export const downloadedBefore = (url: string, name: string | null, size: number | null) =>
   invoke<PreviousDownload | null>('downloaded_before', { url, name, size });
 export const forgetHistory = () => invoke<void>('forget_history');
+
+// Converting with ffmpeg
+export const convertStart = (
+  source: { download?: number; path?: string },
+  preset: import('./convert').Preset,
+  from: number | null,
+  to: number | null,
+  replace: boolean,
+) => invoke<number>('convert_start', { source, preset, from, to, replace });
+export const convertStop = (job: number) => invoke<void>('convert_stop', { job });
+export const onConvertProgress = (
+  handler: (event: { job: number; download: number | null; percent: number }) => void,
+): Promise<UnlistenFn> => listen('convert-progress', (event) => handler(event.payload as never));
+export const onConvertFinished = (
+  handler: (event: { job: number; download: number | null; output: string | null; problem: string | null }) => void,
+): Promise<UnlistenFn> => listen('convert-finished', (event) => handler(event.payload as never));

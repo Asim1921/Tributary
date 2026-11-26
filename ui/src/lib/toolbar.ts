@@ -15,6 +15,7 @@ export const ICONS = {
   startQueue: '<path d="M4 6h7M4 12h7M4 18h7"/><path d="M14 7.5v9l6-4.5z"/>',
   stopQueue: '<path d="M4 6h7M4 12h7M4 18h7"/><path d="M14.5 8h5v8h-5z"/>',
   collector: '<path d="M4 6h10M4 11h10M4 16h6"/><path d="M15 14l3 3 3-3M18 17V9"/>',
+  convert: '<path d="M4 8h12l-3-3M20 16H8l3 3"/>',
   grabber: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5M11 8.5v5"/>',
 } as const;
 
@@ -32,6 +33,7 @@ export type ToolbarAction =
   | 'stopQueue'
   | 'grabber'
   | 'collector'
+  | 'convert'
   | 'options';
 
 export interface ToolbarButton {
@@ -52,6 +54,7 @@ export const TOOLBAR_BUTTONS: ToolbarButton[] = [
   { id: 'stopQueue', label: mark('Stop queue'), icon: 'stopQueue' },
   { id: 'grabber', label: mark('Grabber'), icon: 'grabber' },
   { id: 'collector', label: mark('Link Collector'), icon: 'collector' },
+  { id: 'convert', label: mark('Convert'), icon: 'convert' },
   { id: 'options', label: mark('Options'), icon: 'options' },
 ];
 

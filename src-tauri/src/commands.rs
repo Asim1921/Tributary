@@ -60,6 +60,7 @@ pub struct AppState {
     pub unpacking: crate::unpacking::Unpacking,
     pub rules: crate::rules_after::Rules,
     pub history: crate::history::History,
+    pub conversions: crate::convert::Conversions,
 }
 
 impl AppState {
@@ -325,6 +326,8 @@ pub struct DownloadView {
     unpack: Option<crate::unpacking::UnpackView>,
     /// Whether a rule that ran on it failed, if any ran.
     rules_failed: Option<bool>,
+    /// How far converting it has got, while it's being converted.
+    converting: Option<u8>,
     /// The download failed because its link no longer works, which a fresh one would fix.
     link_expired: bool,
     /// Waiting for the browser to hand over a fresh link.
@@ -362,6 +365,7 @@ impl DownloadView {
             finishing: None,
             unpack: None,
             rules_failed: None,
+            converting: None,
             link_expired: false,
             awaiting_link: false,
             mirrors: Vec::new(),
@@ -466,6 +470,7 @@ impl From<Download> for DownloadView {
             finishing: None,
             unpack: None,
             rules_failed: None,
+            converting: None,
             link_expired,
             awaiting_link: false,
             mirrors: download.mirrors,
@@ -696,7 +701,9 @@ pub async fn list_downloads(
                 finishing == Some(crate::unpacking::UNPACKING_LABEL),
             );
             let rules_failed = state.rules.failed(download.id.0);
+            let converting = state.conversions.percent_for(download.id.0);
             DownloadView {
+                converting,
                 checking,
                 finishing,
                 unpack,

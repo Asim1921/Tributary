@@ -314,6 +314,14 @@ fn arguments(
     arguments
 }
 
+/// ffmpeg, with no console window flashing up. Windows' own flag lives here, so other
+/// systems have one place to change.
+pub fn ffmpeg_command(ffmpeg: &Path) -> Command {
+    let mut command = Command::new(ffmpeg);
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
 /// Where a file that can't go inside the video is put: beside it, under a name nothing
 /// there already has.
 pub fn beside(video: &Path, name: &str) -> PathBuf {

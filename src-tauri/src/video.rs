@@ -127,7 +127,7 @@ pub fn find_ffmpeg(chosen: &str, search_path: Option<&OsStr>) -> Option<PathBuf>
         .find(|path| path.is_file())
 }
 
-fn ffmpeg_for(state: &AppState) -> Option<PathBuf> {
+pub fn ffmpeg_for(state: &AppState) -> Option<PathBuf> {
     let chosen = state.settings_snapshot().ffmpeg_path;
     find_ffmpeg(&chosen, env::var_os("PATH").as_deref())
 }

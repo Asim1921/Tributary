@@ -12,6 +12,7 @@
     parseMegabytes,
     ruleProblem,
   } from '../lib/rules';
+  import { PRESETS } from '../lib/convert';
   import type { AfterRule, Category, Queue, RuleAction } from '../lib/types';
 
   interface Props {
@@ -161,6 +162,16 @@
                 <input type="text" bind:value={action.program} aria-label={t('Program')} placeholder={t('Program')} />
                 <button type="button" onclick={() => browseProgram(action)}>{t('Browse…')}</button>
                 <input type="text" class="wide" bind:value={action.arguments} aria-label={t('Arguments')} placeholder={t('Arguments')} />
+              {:else if action.kind === 'convert'}
+                <select bind:value={action.preset} aria-label={t('Convert to')}>
+                  {#each PRESETS as preset (preset.id)}
+                    <option value={preset.id}>{t(preset.label)}</option>
+                  {/each}
+                </select>
+                <label class="check">
+                  <input type="checkbox" bind:checked={action.replace} />
+                  {t('Replace the original')}
+                </label>
               {/if}
               <span class="step-buttons">
                 <button type="button" disabled={stepIndex === 0} onclick={() => moveStep(rule, stepIndex, -1)} aria-label={t('Move up')}>↑</button>

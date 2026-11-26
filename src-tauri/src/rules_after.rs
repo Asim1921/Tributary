@@ -66,6 +66,13 @@ pub enum Action {
         program: String,
         arguments: String,
     },
+    /// Converts with an ffmpeg preset. With `replace`, the original goes and the download
+    /// becomes the new file, which the steps after work on.
+    Convert {
+        preset: crate::convert::Preset,
+        #[serde(default)]
+        replace: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -470,6 +477,7 @@ fn kind_of(action: &Action) -> &'static str {
         Action::Move { .. } => "move",
         Action::FindChecksum => "findChecksum",
         Action::Run { .. } => "run",
+        Action::Convert { .. } => "convert",
     }
 }
 
@@ -547,6 +555,14 @@ fn step(
                 Ok(None) => Ok(Some(text!("no checksum is published beside it"))),
                 Err(error) => Err(error.to_string()),
             }
+        }
+        Action::Convert { preset, replace } => {
+            let output = crate::convert::run(app, Some(id), path, *preset, None, *replace)?;
+            let name = name_of(&output);
+            if *replace {
+                *path = output;
+            }
+            Ok(Some(text!("converted to {name}")))
         }
         Action::Run { program, arguments } => {
             let program = program.trim();
@@ -781,6 +797,10 @@ mod tests {
                 Action::Run {
                     program: "cmd".to_owned(),
                     arguments: "/c echo".to_owned(),
+                },
+                Action::Convert {
+                    preset: crate::convert::Preset::Mp3,
+                    replace: true,
                 },
             ],
         };

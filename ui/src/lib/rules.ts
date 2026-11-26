@@ -8,6 +8,7 @@ export const ACTION_KINDS: { kind: RuleAction['kind']; label: string }[] = [
   { kind: 'unpack', label: mark('Unpack') },
   { kind: 'findChecksum', label: mark('Look for a published checksum and check it') },
   { kind: 'run', label: mark('Run a program') },
+  { kind: 'convert', label: mark('Convert') },
 ];
 
 export function actionLabel(kind: RuleAction['kind']): string {
@@ -33,6 +34,8 @@ export function newAction(kind: RuleAction['kind']): RuleAction {
       return { kind, folder: '' };
     case 'run':
       return { kind, program: '', arguments: '"{file}"' };
+    case 'convert':
+      return { kind, preset: 'mp3', replace: false };
     default:
       return { kind };
   }

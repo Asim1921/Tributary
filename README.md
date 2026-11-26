@@ -88,6 +88,16 @@ Tributary unpacks ZIP, 7z, RAR and tar (`.tar`, `.tar.gz`, `.tgz`) archives once
 - **Marked as from the internet**, like the archive, so Windows checks the files inside before they open.
 - RAR archives are read with RARLAB's UnRAR source, under its own licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## Converting video and sound
+
+Right-click a finished video or sound file and choose **Convert…**, or use **Convert** on the toolbar for any file on your computer. It needs [ffmpeg](https://ffmpeg.org), set up as for video.
+
+- **MP4** plays on every device and in every browser. **For phones** is no taller than 720 lines and much smaller. **Smaller** looks the same in fewer bytes, but takes longer. **MP3** and **Sound alone (M4A)** keep only the sound. **GIF** makes a short moving picture, without sound, of the part you choose (the first ten seconds unless you say).
+- **Only part of it** keeps just the time between **From** and **To**, such as `1:30` to `2:45`.
+- The new file is saved beside the original, which is left as it is unless you tick **Replace the original**; then the list shows the new file. Nothing is ever written over, and the new file is marked as from the internet like the original.
+- The dialog shows how far it's got and can **Stop**, which leaves nothing behind. Close it and the conversion carries on: the list says **Converting… 42%**.
+- A rule's **Convert** step does the same to downloads as they finish, such as every `.mkv` into MP3.
+
 ## Rules after a download
 
 **Options > Rules** says what to do with downloads once they've finished. Each rule has **When**: a category, file types such as `pdf, docx`, sites such as `*.example.com`, a size range and a queue, all of which must match, with anything left empty matching every download. Then it has steps, which run in order:
@@ -96,6 +106,7 @@ Tributary unpacks ZIP, 7z, RAR and tar (`.tar`, `.tar.gz`, `.tgz`) archives once
 - **Move to a folder**, such as `D:\Sorted\{category}`. A folder that isn't a full path is inside the download's own.
 - **Unpack**, for archives of one kind even with unpacking after downloads turned off.
 - **Look for a published checksum and check it**, as **Find** does in the start dialog.
+- **Convert**, with any of the presets above, optionally replacing the original.
 - **Run a program**, waited for (up to ten minutes) before the next step. Its arguments can use `{file}`, `{folder}`, `{name}` and `{url}`: quote them, as in `"{file}"`. It's run directly, not through a command prompt.
 
 Names and folders can use `{name}`, `{ext}`, `{original}`, `{date}`, `{time}`, `{year}`, `{month}`, `{site}` and `{category}`; each is made safe for a file name first, so nothing in a site's name can lead to another folder. Rules run once a download has settled: after its checksum check, after its sound is joined in, after it's unpacked. A step that fails, such as a program ending with an error, stops the rest, and the file stays where the last good step left it. The list then says **Complete, a rule failed**, and **Properties** shows what each step did.

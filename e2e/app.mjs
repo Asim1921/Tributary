@@ -1113,7 +1113,12 @@ try {
         await rule.getByLabel('Step to add').selectOption(kind);
         await rule.getByRole('button', { name: 'Add step' }).click();
         const step = rule.locator('li.step').last();
-        for (const [label, value] of Object.entries(fill)) await step.getByLabel(label, { exact: true }).fill(value);
+        for (const [label, value] of Object.entries(fill)) {
+          const field = step.getByLabel(label, { exact: true });
+          if (value === true) await field.check();
+          else if (label === 'Convert to') await field.selectOption(value);
+          else await field.fill(value);
+        }
       }
     });
   }
@@ -1208,6 +1213,66 @@ try {
     await inOptions('Downloads', () => page.locator('#options-warn-before').uncheck());
     assert.equal(await ask(`${BASE}/file/1M.again`), null);
     await inOptions('Downloads', () => page.locator('#options-warn-before').check());
+  });
+
+  await step('a finished video converts to MP3 with progress, and to a GIF of a part', async () => {
+    makeVideo('to-convert.mp4');
+    await addThroughDialogs(page, `${BASE}/static/to-convert.mp4`);
+    await rowFor(page, 'to-convert.mp4').getByText('Complete', { exact: true }).waitFor();
+
+    await rowFor(page, 'to-convert.mp4').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Convert…' }).click();
+    await page.getByRole('heading', { name: 'Convert' }).waitFor();
+    await page.getByRole('radio', { name: /^MP3/ }).check();
+    await page.locator('#convert-start').click();
+    await page.locator('#convert-done').getByText('to-convert.mp3', { exact: false }).waitFor({ timeout: 60_000 });
+    const mp3 = probe(join(downloadDir, 'to-convert.mp3'));
+    assert.deepEqual(mp3.kinds, ['audio']);
+    assert.ok(Math.abs(mp3.seconds - VIDEO_SECONDS) < 0.5, `lasts ${mp3.seconds} seconds`);
+    assert.match(zoneOf(join(downloadDir, 'to-convert.mp3')) ?? '', /ZoneId=3/);
+
+    await page.getByRole('radio', { name: /^GIF/ }).check();
+    await page.getByLabel('From', { exact: true }).fill('0:01');
+    await page.getByLabel('To', { exact: true }).fill('0:03');
+    await page.locator('#convert-start').click();
+    await page.locator('#convert-done').getByText('to-convert.gif', { exact: false }).waitFor({ timeout: 60_000 });
+    const gif = probe(join(downloadDir, 'to-convert.gif'));
+    assert.deepEqual(gif.kinds, ['video']);
+    assert.ok(Math.abs(gif.seconds - 2) < 0.5, `the GIF lasts ${gif.seconds} seconds`);
+    await shot(page, '15-convert');
+    await page.getByRole('button', { name: 'Close' }).click();
+    // The original is untouched, and still the download's file.
+    assert.deepEqual(probe(join(downloadDir, 'to-convert.mp4')).kinds, ['audio', 'video']);
+  });
+
+  await step('a rule converts finished videos to MP3, replacing them', async () => {
+    await addRule('Music from videos', 'mkv', [['convert', { 'Convert to': 'mp3', 'Replace the original': true }]]);
+    makeVideo('rule-clip.mkv');
+    await addThroughDialogs(page, `${BASE}/static/rule-clip.mkv`);
+    await rowFor(page, 'rule-clip.mp3').getByText('Complete', { exact: true }).waitFor({ timeout: 60_000 });
+    assert.ok(!existsSync(join(downloadDir, 'rule-clip.mkv')), 'the original stayed');
+    assert.deepEqual(probe(join(downloadDir, 'rule-clip.mp3')).kinds, ['audio']);
+    await removeRules();
+  });
+
+  await step('a file on disk converts too, as the Convert button does', async () => {
+    makeVideo('loose.mp4');
+    const source = join(videoDir, 'loose.mp4');
+    await page.evaluate(
+      (path) =>
+        window.__TAURI_INTERNALS__.invoke('convert_start', {
+          source: { path },
+          preset: 'sound',
+          from: null,
+          to: null,
+          replace: false,
+        }),
+      source,
+    );
+    const made = join(videoDir, 'loose.m4a');
+    for (let tries = 0; tries < 100 && !existsSync(made); tries += 1) await sleep(200);
+    await sleep(500);
+    assert.deepEqual(probe(made).kinds, ['audio']);
   });
 
   await step('a file that only looks like an archive is listed as such, and Unpack says why', async () => {

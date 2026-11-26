@@ -5,6 +5,8 @@
   import AddUrlDialog from './components/AddUrlDialog.svelte';
   import BatchDialog from './components/BatchDialog.svelte';
   import CollectorDialog from './components/CollectorDialog.svelte';
+  import ConvertDialog from './components/ConvertDialog.svelte';
+  import { isMediaName } from './lib/convert';
   import CompleteDialog from './components/CompleteDialog.svelte';
   import ContextMenu, { type MenuItem } from './components/ContextMenu.svelte';
   import DeleteDialog from './components/DeleteDialog.svelte';
@@ -78,6 +80,7 @@
     | { kind: 'scheduler' }
     | { kind: 'grabber' }
     | { kind: 'collector' }
+    | { kind: 'convert'; download?: number; path?: string; name: string }
     | { kind: 'unpackPassword'; id: number; name: string; problem: string | null }
     | { kind: 'shutdown'; seconds: number }
     | { kind: 'login'; id: number }
@@ -437,6 +440,15 @@
       case 'collector':
         dialog = { kind: 'collector' };
         break;
+      case 'convert':
+        void api
+          .pickFile(t('Video and sound'), [
+            'mp4', 'm4v', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts', 'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus',
+          ])
+          .then((path) => {
+            if (path) dialog = { kind: 'convert', path, name: path.split(/[\\/]/).pop() ?? path };
+          });
+        break;
       case 'startQueue':
         if (targetQueue) api.startQueue(targetQueue.id).catch(showError);
         break;
@@ -499,6 +511,17 @@
         disabled: !single,
         run: () => single && api.showInFolder(single.id).catch(showError),
       },
+      ...(single && finished && single.kind !== 'torrent' && isMediaName(single.fileName)
+        ? [
+            {
+              label: t('Convert…'),
+              disabled: single.converting != null,
+              run: () => {
+                dialog = { kind: 'convert', download: single.id, name: single.fileName ?? '' };
+              },
+            },
+          ]
+        : []),
       ...(single && finished && isArchiveName(single.fileName)
         ? [
             {
@@ -867,6 +890,8 @@
     }}
     onclose={closeDialog}
   />
+{:else if dialog?.kind === 'convert'}
+  <ConvertDialog download={dialog.download} path={dialog.path} name={dialog.name} onclose={closeDialog} />
 {:else if dialog?.kind === 'collector'}
   <CollectorDialog
     {defaultFolder}

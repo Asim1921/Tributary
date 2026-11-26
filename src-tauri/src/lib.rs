@@ -6,6 +6,7 @@ mod after_queue;
 mod capture;
 mod collector;
 mod commands;
+mod convert;
 mod data;
 mod finishing;
 mod history;
@@ -241,6 +242,7 @@ fn quit(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         handle.state::<AppState>().unpacking.stop_all();
+        handle.state::<AppState>().conversions.stop_all();
         let _ = handle.state::<AppState>().stop_all().await;
         handle.exit(0);
     });
@@ -588,6 +590,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         unpacking: unpacking::Unpacking::open(data_dir.join("unpacked.json")),
         rules: rules_after::Rules::open(data_dir.join("rules-log.json")),
         history: history::History::open(data_dir.join("history.json")),
+        conversions: convert::Conversions::default(),
     });
     app.state::<AppState>().attach_site_logins();
     // The download history starts from what's already finished in the list.
@@ -731,6 +734,8 @@ pub fn run() {
             unpacking::archive_passwords,
             unpacking::set_archive_passwords,
             rules_after::rule_log,
+            convert::convert_start,
+            convert::convert_stop,
             history::downloaded_before,
             history::forget_history,
             commands::inspect_url,
