@@ -29,6 +29,7 @@ use crate::parts::{self, PartsJob, Position};
 use crate::remote::{self, Problem, Remote};
 use crate::scheduler::{Command, Moment, Queue, QueueId, Scheduler};
 use crate::segments::{Segment, SegmentMap};
+use crate::share;
 use crate::store::{Download, DownloadId, State, Store};
 use crate::transfer::{self, Ended, Job, RetryPolicy};
 use crate::wildcard::wildcard_match;
@@ -1238,12 +1239,39 @@ async fn probe_once(
     }
 
     let client = inner.client();
+
+    // A cloud storage share link is first turned into the file it shares. Cookies and
+    // logins meant for the share site don't follow the file to another host.
+    let shared = if share::site_of(url).is_some() {
+        let resolved = tokio::select! {
+            () = stop.cancelled() => return Err(Problem::Stopped),
+            result = share::resolve(&client, url, headers) => result?,
+        };
+        Some(resolved)
+    } else {
+        None
+    };
+    let file_headers;
+    let (url, headers) = match &shared {
+        Some(resolved) => {
+            file_headers = mirror_headers(headers, url, &resolved.url);
+            (resolved.url.as_str(), &file_headers)
+        }
+        None => (url, headers),
+    };
+    let named = |mut probed: Probed| {
+        if let Some(name) = shared.as_ref().and_then(|resolved| resolved.name.clone()) {
+            probed.0.suggested_name = Some(name);
+        }
+        probed
+    };
+
     let first = tokio::select! {
         () = stop.cancelled() => return Err(Problem::Stopped),
         result = remote::probe(&client, url, headers, None) => result,
     };
 
-    match (first, login) {
+    let probed = match (first, login) {
         (
             Err(Problem::LoginRequired {
                 challenge: Some(challenge),
@@ -1255,10 +1283,11 @@ async fn probe_once(
                 () = stop.cancelled() => return Err(Problem::Stopped),
                 result = remote::probe(&client, url, headers, Some(&auth)) => result,
             };
-            Ok((second?, Some(auth)))
+            (second?, Some(auth))
         }
-        (result, _) => Ok((result?, None)),
-    }
+        (result, _) => (result?, None),
+    };
+    Ok(named(probed))
 }
 
 /// Asks the server about the file, retrying temporary failures.
@@ -1405,6 +1434,14 @@ async fn attempt(
             .collect()
     } else {
         Vec::new()
+    };
+
+    // A share link's file is usually on another host, which doesn't get the share site's
+    // cookies or logins.
+    let headers = if share::site_of(&download.url).is_some() {
+        mirror_headers(&headers, &download.url, &remote.url)
+    } else {
+        headers
     };
 
     let job = Arc::new(Job {

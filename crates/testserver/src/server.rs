@@ -20,7 +20,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use crate::content;
 use crate::http::{RangeRequest, RequestHead, parse_range, reason};
 use crate::scenario::{Scenario, with_redirects};
-use crate::{embed, streams, website};
+use crate::{embed, shares, streams, website};
 
 const MAX_HEAD_BYTES: usize = 64 << 10;
 const MAX_CHUNK_BYTES: u64 = 64 << 10;
@@ -420,7 +420,34 @@ async fn respond(state: &State, stream: &mut TcpStream, head: &RequestHead) -> S
                     return send_small(stream, head, 407, &headers, b"").await;
                 }
             }
-            rest.find('/').map_or("/", |index| &rest[index..])
+            let host_end = rest.find('/').unwrap_or(rest.len());
+            let host = &rest[..host_end];
+            let path_and_query = if host_end < rest.len() {
+                &rest[host_end..]
+            } else {
+                "/"
+            };
+            if shares::is_share_host(host) {
+                let (path, query) = path_and_query
+                    .split_once('?')
+                    .unwrap_or((path_and_query, ""));
+                return match shares::reply(host, path, query) {
+                    shares::Reply::Page(html) => {
+                        let headers = [("Content-Type", "text/html; charset=utf-8".to_owned())];
+                        send_small(stream, head, 200, &headers, html.as_bytes()).await
+                    }
+                    shares::Reply::Redirect(location) => {
+                        send_small(stream, head, 302, &[("Location", location)], b"").await
+                    }
+                    shares::Reply::Status(status) => {
+                        send_small(stream, head, status, &[], b"").await
+                    }
+                    shares::Reply::File { name, query } => {
+                        serve_file(state, stream, head, &name, &query).await
+                    }
+                };
+            }
+            path_and_query
         }
         None => &head.target,
     };

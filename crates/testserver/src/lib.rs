@@ -13,6 +13,7 @@ pub mod ftp;
 pub mod http;
 pub mod scenario;
 pub mod server;
+pub mod shares;
 pub mod socks;
 pub mod streams;
 pub mod website;

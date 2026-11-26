@@ -32,6 +32,7 @@ mod parts;
 mod remote;
 mod scheduler;
 pub mod segments;
+pub mod share;
 mod store;
 mod transfer;
 mod wildcard;
