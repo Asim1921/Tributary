@@ -18,6 +18,7 @@ mod settings;
 mod site_grabber;
 mod system;
 mod torrents;
+mod unpacking;
 mod updates;
 mod video;
 mod ytdlp;
@@ -237,6 +238,7 @@ fn watch_clipboard(app: AppHandle) {
 fn quit(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
+        handle.state::<AppState>().unpacking.stop_all();
         let _ = handle.state::<AppState>().stop_all().await;
         handle.exit(0);
     });
@@ -418,6 +420,8 @@ pub(crate) fn check_checksum(app: &AppHandle, id: DownloadId) {
         let result = state.engine.verify_checksum(id).await;
         state.finish_checking(id.0);
         notices::finished(&handle, id);
+        // An archive is unpacked once it's known to be right.
+        unpacking::after_download(&handle, id);
         if let Ok(Some(matches)) = result {
             if !matches {
                 play_event_sound(&handle, |sounds| &sounds.failed);
@@ -496,6 +500,8 @@ fn forward_events(app: AppHandle, engine: &Engine) {
                     if state == State::Completed {
                         check_checksum(&app, id);
                         video::finish_if_ready(&app, id);
+                        // Waits for the checksum check, if one has just begun.
+                        unpacking::after_download(&app, id);
                     }
                     let _ = app.emit(
                         "download-state",
@@ -574,6 +580,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         notices: Mutex::default(),
         grabber: Grabber::open(data_dir.join("projects.json")),
         collector: collector::Collector::open(data_dir.join("collector.json")),
+        unpacking: unpacking::Unpacking::open(data_dir.join("unpacked.json")),
     });
     app.state::<AppState>().attach_site_logins();
     build_tray(app)?;
@@ -684,6 +691,10 @@ pub fn run() {
             collector::collector_rename,
             collector::collector_move,
             collector::collector_start,
+            unpacking::unpack_download,
+            unpacking::open_unpacked,
+            unpacking::archive_passwords,
+            unpacking::set_archive_passwords,
             commands::inspect_url,
             commands::add_download,
             commands::pause_download,

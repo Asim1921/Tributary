@@ -18,6 +18,8 @@
     playSound,
     saveSiteLogin,
     appLanguage,
+    archivePasswords,
+    setArchivePasswords,
   } from '../lib/api';
   import { columnById, resolveColumns } from '../lib/columns';
   import { moveItem, resolveToolbar, TOOLBAR_BUTTONS } from '../lib/toolbar';
@@ -90,6 +92,7 @@
     | 'logins'
     | 'categories'
     | 'security'
+    | 'archives'
     | 'phone'
     | 'sounds'
     | 'columns'
@@ -104,6 +107,7 @@
     { id: 'logins', label: mark('Logins') },
     { id: 'categories', label: mark('Categories') },
     { id: 'security', label: mark('Security') },
+    { id: 'archives', label: mark('Archives') },
     { id: 'phone', label: mark('Phone') },
     { id: 'sounds', label: mark('Sounds') },
     { id: 'columns', label: mark('Columns') },
@@ -243,7 +247,28 @@
     if (chosen) category.folder = chosen;
   }
 
-  function save() {
+  /** The saved archive passwords, one per line, as loaded and as edited. */
+  let passwordsLoaded = '';
+  let passwordsText = $state('');
+  let passwordsProblem = $state<string | null>(null);
+  archivePasswords()
+    .then((list) => {
+      passwordsLoaded = list.join('\n');
+      passwordsText = passwordsLoaded;
+    })
+    .catch(() => {});
+
+  async function save() {
+    // Kept in Credential Manager rather than the settings, so saved apart from them.
+    if (passwordsText !== passwordsLoaded) {
+      try {
+        await setArchivePasswords(passwordsText.split(/\r?\n/));
+      } catch (error) {
+        passwordsProblem = sayError(error);
+        tab = 'archives';
+        return;
+      }
+    }
     onsave({
       ...$state.snapshot(draft),
       columns: $state.snapshot(columns),
@@ -646,6 +671,38 @@
       <p class="note">
         {t('{file} stands for the downloaded file. Windows Defender is set up by default.', { file: '{file}' })}
       </p>
+    {:else if tab === 'archives'}
+      <label class="check">
+        <input id="options-unpack" type="checkbox" bind:checked={draft.unpackEnabled} />
+        {t('Unpack ZIP, 7z, RAR and tar archives once they’ve downloaded')}
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.unpackIntoFolder} disabled={!draft.unpackEnabled} />
+        {t('Into a folder named after the archive')}
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.unpackNested} disabled={!draft.unpackEnabled} />
+        {t('Unpack archives found inside an archive too')}
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.unpackDeleteArchives} disabled={!draft.unpackEnabled} />
+        {t('Delete the archive once it’s unpacked')}
+      </label>
+      <p class="note">
+        {t('A split archive waits until all its parts are in, and a file with a checksum until it matches. Files inside are tagged as from the internet like the archive. Paths that would leave the folder, links, and archives that would grow far past their size are refused.')}
+      </p>
+      <label class="field" for="options-passwords">{t('Passwords to try, one per line')}</label>
+      <textarea
+        id="options-passwords"
+        rows="5"
+        bind:value={passwordsText}
+        spellcheck="false"
+        autocomplete="off"
+      ></textarea>
+      <p class="note">
+        {t('Kept in Windows Credential Manager. The one that opened an archive from a site is tried first on that site.')}
+      </p>
+      {#if passwordsProblem}<p class="error-text" role="alert">{passwordsProblem}</p>{/if}
     {:else if tab === 'sounds'}
       {#each SOUND_EVENTS as item (item.key)}
         <div class="block">

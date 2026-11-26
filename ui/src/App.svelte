@@ -21,6 +21,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import StartDialog from './components/StartDialog.svelte';
   import Toolbar from './components/Toolbar.svelte';
+  import UnpackPasswordDialog from './components/UnpackPasswordDialog.svelte';
   import UpdateBar from './components/UpdateBar.svelte';
   import VideoDialog from './components/VideoDialog.svelte';
   import * as api from './lib/api';
@@ -35,7 +36,7 @@
     statusEntries,
     type Filter,
   } from './lib/filters';
-  import { droppedLink, formatSpeed, isStreamAddress, isTorrentAddress } from './lib/format';
+  import { droppedLink, formatSpeed, isArchiveName, isStreamAddress, isTorrentAddress } from './lib/format';
   import {
     clickRow,
     dragIds,
@@ -52,6 +53,7 @@
     DownloadRow,
     EditRequest,
     Settings,
+    UnpackFinished,
     UpdateInfo,
   } from './lib/types';
 
@@ -76,6 +78,7 @@
     | { kind: 'scheduler' }
     | { kind: 'grabber' }
     | { kind: 'collector' }
+    | { kind: 'unpackPassword'; id: number; name: string; problem: string | null }
     | { kind: 'shutdown'; seconds: number }
     | { kind: 'login'; id: number }
     | { kind: 'scan'; file: string; problem: string }
@@ -92,6 +95,25 @@
   let menu = $state<{ x: number; y: number } | null>(null);
   /** Files from the browser, waiting for a free moment to ask about them. */
   let captures = $state<CaptureEvent[]>([]);
+  /** Archives that couldn't be unpacked, waiting for a free moment to say so. */
+  let unpackQuestions = $state<UnpackFinished[]>([]);
+
+  $effect(() => {
+    if (dialog || unpackQuestions.length === 0) return;
+    const event = unpackQuestions.shift();
+    if (!event) return;
+    if (event.outcome === 'needsPassword') {
+      dialog = { kind: 'unpackPassword', id: event.id, name: event.name, problem: event.problem };
+    } else {
+      dialog = {
+        kind: 'error',
+        message: t("{name} couldn't be unpacked: {problem}", {
+          name: event.name,
+          problem: sayError(event.problem),
+        }),
+      };
+    }
+  });
 
   const rows = $derived(sortRows(filterRows(downloads.rows, filter), order));
   const selectedRows = $derived(rows.filter((row) => selection.selected.has(row.id)));
@@ -137,6 +159,16 @@
     // Several links copied at once were collected: show them, unless something's open.
     void api.onCollectorOpen(() => {
       if (!dialog) dialog = { kind: 'collector' };
+    });
+    // An archive that needs a password asks for it. One that can't be unpacked says why
+    // when Unpack was chosen; done on its own, the list says so without interrupting.
+    void api.onUnpackFinished((event) => {
+      void downloads.refresh();
+      if (event.outcome === 'needsPassword') {
+        unpackQuestions.push(event);
+      } else if (event.outcome === 'failed' && event.problem && event.asked) {
+        unpackQuestions.push(event);
+      }
     });
     api
       .waitingUpdate()
@@ -467,6 +499,20 @@
         disabled: !single,
         run: () => single && api.showInFolder(single.id).catch(showError),
       },
+      ...(single && finished && isArchiveName(single.fileName)
+        ? [
+            {
+              label: t('Unpack'),
+              disabled: single.unpack?.state === 'unpacking',
+              run: () => api.unpackDownload(single.id).catch(showError),
+            },
+            {
+              label: t('Open unpacked folder'),
+              disabled: single.unpack?.state !== 'done',
+              run: () => api.openUnpacked(single.id).catch(showError),
+            },
+          ]
+        : []),
       {
         label: t('Resume'),
         separatorBefore: true,
@@ -808,6 +854,17 @@
     }}
     onexport={exportData}
     onimport={importData}
+    onclose={closeDialog}
+  />
+{:else if dialog?.kind === 'unpackPassword'}
+  <UnpackPasswordDialog
+    name={dialog.name}
+    problem={dialog.problem}
+    onsubmit={(password, remember) => {
+      const id = dialog?.kind === 'unpackPassword' ? dialog.id : 0;
+      closeDialog();
+      api.unpackDownload(id, password, remember).catch(showError);
+    }}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'collector'}

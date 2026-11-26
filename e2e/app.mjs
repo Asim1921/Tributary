@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
   createReadStream,
   existsSync,
   mkdirSync,
@@ -1017,6 +1018,107 @@ try {
     }
   });
 
+  // Archives made by WinRAR 7 for the archive crate's own tests, served by the test server.
+  const FIXTURES = join(ROOT, 'crates', 'archive', 'tests', 'fixtures');
+  const serveArchive = (fixture, as) => {
+    copyFileSync(join(FIXTURES, fixture), join(videoDir, as));
+    return `${BASE}/static/${encodeURIComponent(as)}`;
+  };
+  const HELLO = 'Hello from inside the archive.\n';
+  const assertUnpacked = (folder) => {
+    assert.equal(readFileSync(join(folder, 'hello.txt'), 'utf8'), HELLO);
+    assert.equal(statSync(join(folder, 'sub', 'data.bin')).size, 300_000);
+  };
+
+  await step('a downloaded RAR is unpacked into a folder of its own, tagged as from the internet', async () => {
+    await inOptions('Downloads', () =>
+      page.getByLabel('Show a message when a download finishes').uncheck(),
+    );
+    await addThroughDialogs(page, serveArchive('plain.rar', 'Photos.rar'));
+    await rowFor(page, 'Photos.rar').getByText('Complete, unpacked').waitFor({ timeout: 20_000 });
+    const folder = join(downloadDir, 'Photos');
+    assertUnpacked(folder);
+    assert.match(zoneOf(join(folder, 'hello.txt')) ?? '', /ZoneId=3/);
+    assert.match(zoneOf(join(folder, 'sub', 'data.bin')) ?? '', /ZoneId=3/);
+    assert.ok(existsSync(join(downloadDir, 'Photos.rar')), 'the archive was deleted');
+    await shot(page, '14-unpacked');
+  });
+
+  await step('a split RAR waits until all its parts are in, then unpacks once', async () => {
+    const urls = [1, 2, 3].map((n) => serveArchive(`split.part${n}.rar`, `Show.part${n}.rar`));
+    await addThroughDialogs(page, urls[0]);
+    await addThroughDialogs(page, urls[1]);
+    await rowFor(page, 'Show.part1.rar').getByText('Complete', { exact: true }).waitFor();
+    await rowFor(page, 'Show.part2.rar').getByText('Complete', { exact: true }).waitFor();
+    await sleep(2000);
+    assert.ok(!existsSync(join(downloadDir, 'Show')), 'it was unpacked before every part was in');
+    assert.equal(await page.getByRole('heading', { name: 'Something went wrong' }).count(), 0);
+
+    await addThroughDialogs(page, urls[2]);
+    for (const n of [1, 2, 3]) {
+      await rowFor(page, `Show.part${n}.rar`).getByText('Complete, unpacked').waitFor({ timeout: 20_000 });
+    }
+    assertUnpacked(join(downloadDir, 'Show'));
+  });
+
+  await step('an archive with a password asks for it, says when it is wrong, and remembers it', async () => {
+    await addThroughDialogs(page, serveArchive('secret.rar', 'Locked.rar'));
+    await page.getByRole('heading', { name: 'Archive password' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('not it');
+    await page.getByRole('button', { name: 'Unpack', exact: true }).click();
+    await page.getByText("that password doesn't open it").waitFor({ timeout: 20_000 });
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('open sesame');
+    await page.getByRole('button', { name: 'Unpack', exact: true }).click();
+    await rowFor(page, 'Locked.rar').getByText('Complete, unpacked').waitFor({ timeout: 20_000 });
+    assertUnpacked(join(downloadDir, 'Locked'));
+
+    // Remembered: another archive with the same password opens without asking.
+    await addThroughDialogs(page, serveArchive('secret-names.rar', 'Locked-again.rar'));
+    await rowFor(page, 'Locked-again.rar').getByText('Complete, unpacked').waitFor({ timeout: 20_000 });
+    assert.equal(await page.getByRole('heading', { name: 'Archive password' }).count(), 0);
+    assertUnpacked(join(downloadDir, 'Locked-again'));
+
+    // The list is in Options, kept apart from the real app's, and can be emptied there.
+    await inOptions('Archives', async () => {
+      assert.equal(await page.locator('#options-passwords').inputValue(), 'open sesame');
+      await page.locator('#options-passwords').fill('');
+    });
+    const settings = readFileSync(join(dataDir, 'settings.json'), 'utf8');
+    assert.ok(!settings.includes('open sesame'), 'the password reached the settings file');
+  });
+
+  await step('with unpacking off an archive is left alone, and Unpack in the menu does it', async () => {
+    await inOptions('Archives', () => page.locator('#options-unpack').uncheck());
+    await addThroughDialogs(page, serveArchive('plain.rar', 'Kept.rar'));
+    await rowFor(page, 'Kept.rar').getByText('Complete', { exact: true }).waitFor();
+    await sleep(1500);
+    assert.ok(!existsSync(join(downloadDir, 'Kept')), 'it was unpacked with unpacking off');
+
+    await rowFor(page, 'Kept.rar').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Unpack', exact: true }).click();
+    await rowFor(page, 'Kept.rar').getByText('Complete, unpacked').waitFor({ timeout: 20_000 });
+    assertUnpacked(join(downloadDir, 'Kept'));
+    await inOptions('Archives', () => page.locator('#options-unpack').check());
+  });
+
+  await step('a file that only looks like an archive is listed as such, and Unpack says why', async () => {
+    await addThroughDialogs(page, `${BASE}/file/1M.fakezip?filename=notreally.zip`);
+    await rowFor(page, 'notreally.zip').getByText("Complete, couldn't unpack").waitFor({ timeout: 20_000 });
+    // Done on its own, it doesn't interrupt.
+    assert.equal(await page.getByRole('dialog').count(), 0);
+
+    await rowFor(page, 'notreally.zip').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Unpack', exact: true }).click();
+    await page.getByText("notreally.zip couldn't be unpacked: the archive is damaged or incomplete").waitFor({
+      timeout: 20_000,
+    });
+    await page.getByRole('button', { name: 'Close' }).click();
+    // Back as the steps after these expect it.
+    await inOptions('Downloads', () =>
+      page.getByLabel('Show a message when a download finishes').check(),
+    );
+  });
+
   await step('a site that publishes no checksum says so, and a mistyped one is refused', async () => {
     await startDialogFor(`${BASE}/sums/9M.nosum`);
     await page.getByRole('button', { name: 'Find' }).click();
@@ -1115,10 +1217,12 @@ try {
   const collectedLink = (url) => page.locator(`#collector-packages li[data-url="${url}"]`);
 
   await step('the Link Collector checks pasted links, puts a split archive together and downloads into package folders', async () => {
-    const part1 = `${BASE}/file/1M.ca?filename=Show.part1.rar`;
-    const part2 = `${BASE}/file/2M.cb?filename=Show.part2.rar`;
+    const part1 = `${BASE}/file/1M.ca?filename=Clip.part1.rar`;
+    const part2 = `${BASE}/file/2M.cb?filename=Clip.part2.rar`;
     const plain = `${BASE}/file/1M.cc`;
     const gone = `${BASE}/file/1M.cd?fail=404&fail_times=99`;
+    // The parts are test files named like a RAR, not real archives, so nothing unpacks them.
+    await inOptions('Archives', () => page.locator('#options-unpack').uncheck());
 
     await page.getByRole('button', { name: 'Add URL' }).first().click();
     await page.getByRole('button', { name: 'Many links…' }).click();
@@ -1130,7 +1234,7 @@ try {
     await page.locator('#collector-note').getByText('4 links added').waitFor();
 
     // The parts of the archive come together once their names are known.
-    await packageNamed('Show').locator('li', { hasText: 'Online' }).nth(1).waitFor({ timeout: 15000 });
+    await packageNamed('Clip').locator('li', { hasText: 'Online' }).nth(1).waitFor({ timeout: 15000 });
     await collectedLink(gone).getByText('Offline').waitFor();
     await packageNamed('127.0.0.1').getByText('the server answered 404', { exact: false }).waitFor();
     await shot(page, '13b-collector');
@@ -1141,17 +1245,18 @@ try {
     await page.getByRole('button', { name: 'Start now' }).click();
     await page.getByRole('heading', { name: 'Link Collector' }).waitFor({ state: 'hidden' });
 
-    await rowFor(page, 'Show.part1.rar').getByText('Complete').waitFor();
-    await rowFor(page, 'Show.part2.rar').getByText('Complete').waitFor();
+    await rowFor(page, 'Clip.part1.rar').getByText('Complete').waitFor();
+    await rowFor(page, 'Clip.part2.rar').getByText('Complete').waitFor();
     await rowFor(page, '1M.cc').getByText('Complete').waitFor();
-    assert.equal(await sha256(join(downloadDir, 'Show', 'Show.part1.rar')), expectedSha256('1M.ca'));
-    assert.equal(await sha256(join(downloadDir, 'Show', 'Show.part2.rar')), expectedSha256('2M.cb'));
+    assert.equal(await sha256(join(downloadDir, 'Clip', 'Clip.part1.rar')), expectedSha256('1M.ca'));
+    assert.equal(await sha256(join(downloadDir, 'Clip', 'Clip.part2.rar')), expectedSha256('2M.cb'));
     assert.equal(await sha256(join(downloadDir, '127.0.0.1', '1M.cc')), expectedSha256('1M.cc'));
     assert.equal(await rowFor(page, '1M.cd').count(), 0, 'the offline link was downloaded');
 
     // What was downloaded has left the collector; it's kept in a file between runs.
     const saved = JSON.parse(readFileSync(join(dataDir, 'collector.json'), 'utf8'));
     assert.deepEqual(saved.packages, []);
+    await inOptions('Archives', () => page.locator('#options-unpack').check());
   });
 
   await step('links sent from a page can go to the Link Collector, keeping their cookies', async () => {
@@ -2191,8 +2296,10 @@ try {
     });
     await toolbar.getByRole('button', { name: 'Clear finished' }).waitFor();
     const after = await buttonNames();
+    // Above the button that was just above it.
+    const above = before[before.indexOf('Options') - 1];
     assert.ok(
-      after.indexOf('Options') < after.indexOf('Grabber'),
+      after.indexOf('Options') < after.indexOf(above),
       `Options should have moved up: ${before} became ${after}`,
     );
 

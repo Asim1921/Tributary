@@ -114,7 +114,7 @@ pub fn set_name(name: &str) -> Option<String> {
 }
 
 /// Whether two file names are parts of the same split archive.
-pub(crate) fn same_set(first: &str, other: &str) -> bool {
+pub fn same_set(first: &str, other: &str) -> bool {
     let lower_first = first.to_ascii_lowercase();
     let lower_other = other.to_ascii_lowercase();
     // Pieces: film.7z.001 goes with film.7z.002, not with film.zip.002.

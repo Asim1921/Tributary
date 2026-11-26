@@ -57,6 +57,7 @@ pub struct AppState {
     pub notices: Mutex<crate::notices::Notices>,
     pub grabber: Grabber,
     pub collector: crate::collector::Collector,
+    pub unpacking: crate::unpacking::Unpacking,
 }
 
 impl AppState {
@@ -318,6 +319,8 @@ pub struct DownloadView {
     checking: bool,
     /// What's being done to a finished video right now, such as `Converting to MP3…`.
     finishing: Option<&'static str>,
+    /// How unpacking this archive went, if it's one.
+    unpack: Option<crate::unpacking::UnpackView>,
     /// The download failed because its link no longer works, which a fresh one would fix.
     link_expired: bool,
     /// Waiting for the browser to hand over a fresh link.
@@ -353,6 +356,7 @@ impl DownloadView {
             checksum_matches: None,
             checking: false,
             finishing: None,
+            unpack: None,
             link_expired: false,
             awaiting_link: false,
             mirrors: Vec::new(),
@@ -455,6 +459,7 @@ impl From<Download> for DownloadView {
             checksum_matches: download.checksum_matches,
             checking: false,
             finishing: None,
+            unpack: None,
             link_expired,
             awaiting_link: false,
             mirrors: download.mirrors,
@@ -680,9 +685,14 @@ pub async fn list_downloads(
             let checking = state.is_checking(download.id.0);
             let finishing = state.finishing_label(download.id.0);
             let awaiting_link = state.awaiting_link().contains(download.id.0);
+            let unpack = state.unpacking.view(
+                download.id.0,
+                finishing == Some(crate::unpacking::UNPACKING_LABEL),
+            );
             DownloadView {
                 checking,
                 finishing,
+                unpack,
                 awaiting_link,
                 ..DownloadView::from(download).with_sound(sound.as_ref())
             }
@@ -1330,7 +1340,9 @@ pub async fn remove_download(
         .engine
         .remove(DownloadId(id), delete_file)
         .await
-        .map_err(text)
+        .map_err(text)?;
+    state.unpacking.forget(id);
+    Ok(())
 }
 
 #[tauri::command]

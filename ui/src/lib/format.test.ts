@@ -242,3 +242,15 @@ describe('torrent addresses', () => {
     expect(isTorrentAddress('https://x.test/a.iso')).toBe(false);
   });
 });
+
+describe('archive names', () => {
+  it('are told from other files', async () => {
+    const { isArchiveName } = await import('./format');
+    for (const name of ['a.zip', 'A.7Z', 'a.part2.rar', 'a.r00', 'a.tar.gz', 'a.tgz', 'a.tar', 'a.7z.001', 'a.001']) {
+      expect(isArchiveName(name), name).toBe(true);
+    }
+    for (const name of ['a.mkv', 'a.exe', 'a.gz', 'a.txt', '.001', null]) {
+      expect(isArchiveName(name), String(name)).toBe(false);
+    }
+  });
+});

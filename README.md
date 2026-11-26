@@ -77,6 +77,17 @@ Public share links from **Google Drive**, **Dropbox**, **OneDrive** (with ShareP
 - **Only what's shared with anyone who has the link.** A private file, one that needs a login, and Google Drive's "too many people have downloaded this file recently" are explained and left alone. Tributary never gets past a login, a captcha or a site's limits.
 - Cookies and logins for the share site aren't sent on to the server holding the file.
 
+## Archives
+
+Tributary unpacks ZIP, 7z, RAR and tar (`.tar`, `.tar.gz`, `.tgz`) archives once they've downloaded, into a folder named after the archive beside it. **Options > Archives** can turn this off, unpack beside the archive instead, delete the archive afterwards, and leave archives found inside an archive packed. The list says **Complete, unpacked**, and the right-click menu has **Unpack** and **Open unpacked folder**.
+
+- **Split archives**, as `Film.part1.rar`, `Film.part2.rar`… or `Film.7z.001`, `Film.7z.002`…, are unpacked once every part in the list has finished, whichever finishes last. A part not added yet is simply waited for.
+- **Passwords.** List the passwords to try in **Options > Archives**, one per line. They're kept in Windows Credential Manager, not in Tributary's files. The one that opened an archive from a site is tried first on that site. When none fits, Tributary asks, and can add the one you type to the list.
+- **Checked first.** A file with a checksum is unpacked only once it matches. A file that only looks like an archive, or a damaged one, says **Complete, couldn't unpack** in the list without interrupting; **Unpack** in the right-click menu tells you why.
+- **Nothing in an archive is trusted.** Paths that would leave the folder (`..`, absolute paths, other drives) are left out, links are never made, and names Windows can't use are changed. An archive that would grow to far more than its size, as harmful ones are made to, is stopped. Everything is unpacked out of sight first and moved into place only when the whole archive has come out right, so a wrong password or a damaged archive leaves nothing behind.
+- **Marked as from the internet**, like the archive, so Windows checks the files inside before they open.
+- RAR archives are read with RARLAB's UnRAR source, under its own licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ## Mirrors and Metalinks
 
 - **Mirrors.** If a file is on more than one server, put the other addresses in **Properties > Mirrors**, one a line. Parts of the file then come from all of them at once, with each new connection going to whichever server is least busy. A mirror that fails, or turns out to hold a file of another size, is left out and the others carry on. Cookies and logins only ever go to the file's own site. Mirrors don't check each other's contents, so add a checksum when you can.

@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod names;
 
-pub use names::{is_archive, is_first_part, safe_path, set_name};
+pub use names::{is_archive, is_first_part, safe_path, same_set, set_name};
 
 /// What an archive file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

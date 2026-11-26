@@ -29,6 +29,7 @@ import type {
   TorrentPreview,
   LinkPackage,
   CollectorAdded,
+  UnpackFinished,
 } from './types';
 
 /** What the app says when a server wants a login it doesn't have. */
@@ -216,3 +217,13 @@ export const onCollector = (handler: (packages: LinkPackage[]) => void): Promise
   listen<LinkPackage[]>('collector', (event) => handler(event.payload));
 export const onCollectorOpen = (handler: () => void): Promise<UnlistenFn> =>
   listen('collector-open', () => handler());
+
+// Unpacking archives
+export const unpackDownload = (id: number, password: string | null = null, remember = false) =>
+  invoke<void>('unpack_download', { id, password, remember });
+export const openUnpacked = (id: number) => invoke<void>('open_unpacked', { id });
+export const archivePasswords = () => invoke<string[]>('archive_passwords');
+export const setArchivePasswords = (passwords: string[]) =>
+  invoke<void>('set_archive_passwords', { passwords });
+export const onUnpackFinished = (handler: (event: UnpackFinished) => void): Promise<UnlistenFn> =>
+  listen<UnpackFinished>('unpack-finished', (event) => handler(event.payload));

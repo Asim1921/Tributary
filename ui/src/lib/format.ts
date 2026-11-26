@@ -85,6 +85,18 @@ export function statusText(download: Download): string {
   if (download.state === 'completed' && download.checksumMatches === false) {
     return t("Checksum doesn't match");
   }
+  if (download.state === 'completed' && download.unpack) {
+    switch (download.unpack.state) {
+      case 'unpacking':
+        return t('Unpacking…');
+      case 'done':
+        return t('Complete, unpacked');
+      case 'needsPassword':
+        return t('Complete, needs a password to unpack');
+      case 'failed':
+        return t("Complete, couldn't unpack");
+    }
+  }
   if (download.state === 'completed' && download.checksumMatches === true) return t('Complete, verified');
   const value = percent(download);
   const label = t(STATE_LABELS[download.state]);
@@ -153,4 +165,16 @@ export function isDownloadableUrl(text: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether a file is an archive, or a part of one, that Tributary can unpack. Matches
+ * `archive::is_archive` in the app. */
+export function isArchiveName(name: string | null | undefined): boolean {
+  const lower = (name ?? '').toLowerCase();
+  return (
+    /\.(zip|7z|rar|tar|tgz)$/.test(lower) ||
+    lower.endsWith('.tar.gz') ||
+    /\.r\d\d$/.test(lower) ||
+    /.\.\d{3}$/.test(lower)
+  );
 }

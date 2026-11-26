@@ -35,6 +35,8 @@ export interface Download {
   checking?: boolean;
   /** What's being done to a finished video right now, such as `Converting to MP3…`. */
   finishing?: string | null;
+  /** How unpacking this archive went, if it's one. */
+  unpack?: UnpackView | null;
   /** It failed because its link no longer works, which a fresh one would fix. */
   linkExpired?: boolean;
   /** Waiting for the browser to hand over a fresh link. */
@@ -123,6 +125,14 @@ export interface Settings {
   notifyInBackground: boolean;
   checkForUpdates: boolean;
   markDownloads: boolean;
+  /** Unpacks archives once they've downloaded. */
+  unpackEnabled: boolean;
+  /** Into a folder named after the archive. */
+  unpackIntoFolder: boolean;
+  /** Deletes an archive's files once it's unpacked. */
+  unpackDeleteArchives: boolean;
+  /** Unpacks archives found inside an archive too. */
+  unpackNested: boolean;
   closeToTray: boolean;
   startWithWindows: boolean;
   columns: ColumnSetting[];
@@ -390,4 +400,25 @@ export interface CollectorAdded {
   added: number;
   repeated: number;
   overLimit: number;
+}
+
+/** How a downloaded archive's unpacking went. */
+export interface UnpackView {
+  state: 'unpacking' | 'done' | 'failed' | 'needsPassword';
+  folder: string | null;
+  /** Why it couldn't be unpacked, in the app's words. */
+  problem: string | null;
+  files: number;
+  /** Entries left out because they weren't safe. */
+  leftOut: number;
+}
+
+/** What the window hears when unpacking ends. */
+export interface UnpackFinished {
+  id: number;
+  outcome: 'done' | 'failed' | 'needsPassword';
+  name: string;
+  problem: string | null;
+  /** Asked for from the list, so a failure is shown rather than only listed. */
+  asked: boolean;
 }

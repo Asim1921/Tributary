@@ -143,6 +143,14 @@ pub struct Settings {
     pub ytdlp_path: String,
     /// The language to speak, such as `ur`. Empty follows Windows.
     pub language: String,
+    /// Unpacks archives once they've downloaded.
+    pub unpack_enabled: bool,
+    /// Into a folder named after the archive, rather than beside it.
+    pub unpack_into_folder: bool,
+    /// Deletes an archive's files once it's been unpacked.
+    pub unpack_delete_archives: bool,
+    /// Unpacks archives found inside an archive too.
+    pub unpack_nested: bool,
 }
 
 fn default_capture_types() -> Vec<String> {
@@ -208,6 +216,10 @@ impl Default for Settings {
             video_panel: true,
             ytdlp_path: String::new(),
             language: String::new(),
+            unpack_enabled: true,
+            unpack_into_folder: true,
+            unpack_delete_archives: false,
+            unpack_nested: true,
         }
     }
 }
