@@ -12,6 +12,7 @@ mod finishing;
 mod history;
 mod notices;
 mod phone;
+mod preview;
 mod refresh;
 mod rules;
 mod rules_after;
@@ -625,6 +626,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     app.manage(Mutex::new(updates::Pending::default()));
     app.manage(phone::Phone::default());
+    app.manage(preview::Previews::default());
     app.manage(torrents::Torrents::new(&data_dir));
     torrents::watch(app.handle().clone());
     phone::start_if_wanted(app.handle());
@@ -735,6 +737,7 @@ pub fn run() {
             unpacking::set_archive_passwords,
             rules_after::rule_log,
             convert::convert_start,
+            preview::preview_download,
             convert::convert_stop,
             history::downloaded_before,
             history::forget_history,

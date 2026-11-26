@@ -251,3 +251,6 @@ export const onConvertProgress = (
 export const onConvertFinished = (
   handler: (event: { job: number; download: number | null; output: string | null; problem: string | null }) => void,
 ): Promise<UnlistenFn> => listen('convert-finished', (event) => handler(event.payload as never));
+
+/** Plays a download, or a torrent's video, as it comes. Returns the address the player got. */
+export const previewDownload = (id: number) => invoke<string>('preview_download', { id });

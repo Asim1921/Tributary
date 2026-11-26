@@ -544,6 +544,14 @@
       },
       { label: t('Stop'), disabled: !selectedRows.some(canStop), run: () => runAction('stop') },
       {
+        label: t('Watch while it downloads'),
+        disabled:
+          !single ||
+          finished ||
+          (single.kind !== 'torrent' && !isMediaName(single.fileName)),
+        run: () => single && api.previewDownload(single.id).catch(showError),
+      },
+      {
         label: t('Show progress'),
         disabled: !single || finished,
         run: () => {

@@ -1,6 +1,6 @@
 //! The public face of the engine: adding, pausing, resuming and listing downloads.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -204,6 +204,18 @@ pub struct FetchedPage {
     pub text: Option<String>,
 }
 
+/// What of a download's file can be read now, for playing it as it comes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewFile {
+    /// The finished file, or the `.part` file being written. `None` before it's begun.
+    pub path: Option<PathBuf>,
+    pub size: Option<u64>,
+    /// The stretches written so far, as `start..end`, in order.
+    pub ready: Vec<(u64, u64)>,
+    pub complete: bool,
+    pub running: bool,
+}
+
 /// A queue and how it's doing right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueInfo {
@@ -274,6 +286,8 @@ struct Inner {
     secrets: Mutex<HashMap<DownloadId, HeaderMap>>,
     /// Logins, in memory only.
     logins: Mutex<HashMap<DownloadId, Login>>,
+    /// Downloads fetched in order, to be played as they come.
+    ordered: Mutex<HashSet<DownloadId>>,
 }
 
 impl Inner {
@@ -293,6 +307,10 @@ impl Inner {
 
     fn logins(&self) -> MutexGuard<'_, HashMap<DownloadId, Login>> {
         self.logins.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ordered(&self) -> MutexGuard<'_, HashSet<DownloadId>> {
+        self.ordered.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn client(&self) -> Client {
@@ -349,6 +367,7 @@ impl Engine {
                 limits: Arc::default(),
                 events,
                 running: Mutex::default(),
+                ordered: Mutex::default(),
                 scheduler: Mutex::default(),
                 secrets: Mutex::default(),
                 logins: Mutex::default(),
@@ -906,6 +925,71 @@ impl Engine {
         self.start(id)
     }
 
+    /// Fetches a download in order from now on, so it can be played as it comes: the end of
+    /// the file first, as a video's index is often there, then from the start. A running
+    /// download is paused while what's left is laid out again, and a paused one starts.
+    pub async fn play_in_order(&self, id: DownloadId) -> Result<(), Error> {
+        let download = self.get(id)?;
+        if download.state == State::Completed {
+            return Ok(());
+        }
+        self.inner.ordered().insert(id);
+        if self.inner.running().contains_key(&id) {
+            self.stop_running(id).await;
+        }
+        let saved = self.inner.store.segments(id)?;
+        if let (false, Some(size)) = (saved.is_empty(), download.size) {
+            let map =
+                SegmentMap::from_saved(&saved, self.inner.config.min_split).into_ordered(size);
+            self.inner.store.save_segments(id, &map.snapshot())?;
+        }
+        self.resume(id, &[])
+    }
+
+    /// What of a download's file can be read now: whole once it's finished, otherwise the
+    /// stretches already written to its `.part` file.
+    pub fn preview_file(&self, id: DownloadId) -> Result<PreviewFile, Error> {
+        let download = self.get(id)?;
+        let running = self.inner.running().contains_key(&id);
+        if download.state == State::Completed {
+            let size = download.size;
+            return Ok(PreviewFile {
+                path: download.final_path.clone(),
+                size,
+                ready: size.map(|size| vec![(0, size)]).unwrap_or_default(),
+                complete: true,
+                running,
+            });
+        }
+        let path = download
+            .file_name
+            .as_deref()
+            .filter(|_| download.part_dir.is_some() && !download.is_stream)
+            .map(|name| part_path(&download, name));
+        let segments = self.inner.store.segments(id)?;
+        let mut ready: Vec<(u64, u64)> = Vec::new();
+        if segments.is_empty() {
+            // One connection from the start, with no parts to track.
+            if download.downloaded > 0 {
+                ready.push((0, download.downloaded));
+            }
+        }
+        for segment in segments.iter().filter(|segment| segment.written > 0) {
+            let end = segment.start + segment.written;
+            match ready.last_mut() {
+                Some((_, last)) if *last == segment.start => *last = end,
+                _ => ready.push((segment.start, end)),
+            }
+        }
+        Ok(PreviewFile {
+            path,
+            size: download.size,
+            ready,
+            complete: false,
+            running,
+        })
+    }
+
     /// Forgets a download and deletes its unfinished `.part` file. A completed file
     /// stays unless `delete_file` is set.
     pub async fn remove(&self, id: DownloadId, delete_file: bool) -> Result<(), Error> {
@@ -1400,10 +1484,20 @@ async fn attempt(
             .segments(id)
             .map_err(|error| error.to_string())?;
         let file = PartFile::open(&path);
-        (file, SegmentMap::from_saved(&saved, min_split))
+        let map = SegmentMap::from_saved(&saved, min_split);
+        let map = match remote.size {
+            Some(size) if inner.ordered().contains(&id) => map.in_order(size),
+            _ => map,
+        };
+        (file, map)
     } else {
         let size = remote.size.unwrap_or(0);
         let map = SegmentMap::new(size, connections, min_split);
+        let map = if segmented && inner.ordered().contains(&id) {
+            map.into_ordered(size)
+        } else {
+            map
+        };
         let planned = if segmented {
             map.snapshot()
         } else {

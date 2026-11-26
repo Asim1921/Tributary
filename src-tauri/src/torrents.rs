@@ -550,6 +550,90 @@ async fn with_handle(
     Ok((session, handle))
 }
 
+/// Whether a file is video or sound a player can take, by its name.
+fn is_media(name: &str) -> bool {
+    let extension = name
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        extension.as_str(),
+        "mp4"
+            | "m4v"
+            | "mkv"
+            | "webm"
+            | "mov"
+            | "avi"
+            | "wmv"
+            | "ts"
+            | "mts"
+            | "m2ts"
+            | "mp3"
+            | "m4a"
+            | "flac"
+            | "ogg"
+            | "opus"
+            | "wav"
+    )
+}
+
+/// The torrent's file to play: its largest chosen video or sound file, with its index,
+/// name and length.
+fn media_file(handle: &ManagedTorrent) -> Option<(usize, String, u64)> {
+    let only = handle.only_files();
+    handle
+        .with_metadata(|metadata| {
+            metadata
+                .file_infos
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| only.as_ref().is_none_or(|only| only.contains(index)))
+                .map(|(index, file)| {
+                    let name = file
+                        .relative_filename
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    (index, name, file.len)
+                })
+                .filter(|(_, name, _)| is_media(name))
+                .max_by_key(|(_, _, length)| *length)
+        })
+        .ok()
+        .flatten()
+}
+
+/// The name of the file a torrent plays.
+pub async fn media_name(app: &AppHandle, row: i64) -> Result<String, String> {
+    let (_, handle) = with_handle(app, row).await?;
+    media_file(&handle)
+        .map(|(_, name, _)| name)
+        .ok_or_else(|| text!("this torrent has no video or sound to play"))
+}
+
+/// A torrent's file to play, read as it comes: librqbit fetches the pieces asked for
+/// first. With the file's length.
+pub async fn media_stream(
+    app: &AppHandle,
+    row: i64,
+) -> Result<
+    (
+        impl tokio::io::AsyncRead + tokio::io::AsyncSeek + Unpin + Send,
+        u64,
+    ),
+    String,
+> {
+    let (_, handle) = with_handle(app, row).await?;
+    let (index, _, length) =
+        media_file(&handle).ok_or_else(|| text!("this torrent has no video or sound to play"))?;
+    let stream = handle
+        .stream(index)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok((stream, length))
+}
+
 pub async fn pause(app: &AppHandle, row: i64) -> Result<(), String> {
     let (session, handle) = with_handle(app, row).await?;
     session

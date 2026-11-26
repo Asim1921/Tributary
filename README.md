@@ -98,6 +98,14 @@ Right-click a finished video or sound file and choose **Convert…**, or use **C
 - The dialog shows how far it's got and can **Stop**, which leaves nothing behind. Close it and the conversion carries on: the list says **Converting… 42%**.
 - A rule's **Convert** step does the same to downloads as they finish, such as every `.mkv` into MP3.
 
+## Watching while it downloads
+
+Right-click a video or sound file that's still downloading, or a torrent, and choose **Watch while it downloads**. Tributary fetches it in order from then on: the last 2 MB first, where a video's index often is, then from the start, so a player can begin long before it's finished. [VLC](https://www.videolan.org/vlc/) is used if it's installed, as it plays anything; otherwise your browser, which plays MP4 and WebM.
+
+- The player reads the file from a small server on your computer, at an address only it is given. It gets what's on disk so far, and waits a little for what isn't. Nothing on your network can reach it.
+- A torrent's largest video or sound file is played, and librqbit fetches the pieces the player asks for first.
+- Jumping ahead to a part not downloaded yet waits until it is. Video saved as a stream (HLS, DASH, or picture and sound joined afterwards) can be watched once it's finished.
+
 ## Rules after a download
 
 **Options > Rules** says what to do with downloads once they've finished. Each rule has **When**: a category, file types such as `pdf, docx`, sites such as `*.example.com`, a size range and a queue, all of which must match, with anything left empty matching every download. Then it has steps, which run in order:

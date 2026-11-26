@@ -49,6 +49,7 @@ const grabDir = mkdtempSync(join(tmpdir(), 'tributary-e2e-grab-'));
 const serverLog = join(grabDir, 'server.jsonl');
 
 const results = [];
+const appErrors = [];
 const pageErrors = [];
 let activePage;
 let server;
@@ -80,6 +81,8 @@ async function step(name, run) {
         .evaluate(() => window.__TAURI_INTERNALS__.invoke('collector_list'))
         .catch(() => []);
       if (collected.length > 0) console.log(`     collector: ${JSON.stringify(collected)}`);
+      const said = appErrors.join('').trim();
+      if (said) console.log(`     the app said: ${said.slice(-2000).split('\n').join('\n     ')}`);
       const failed = await activePage
         .evaluate(() => window.__TAURI_INTERNALS__.invoke('list_downloads'))
         .catch(() => []);
@@ -285,6 +288,8 @@ try {
     // A test copy shares the installed app's ID, so its notifications would land in the
     // user's own notification list.
     TRIBUTARY_NO_NOTIFICATIONS: '1',
+    // Watching while downloading gives an address, which the steps play themselves.
+    TRIBUTARY_NO_PLAYER: '1',
     // The phone page listens on this computer only, not the home network.
     TRIBUTARY_PHONE_ADDRESS: '127.0.0.1',
     // Torrents find the local seeder directly, and nothing reaches the internet.
@@ -293,7 +298,10 @@ try {
     WEBVIEW2_USER_DATA_FOLDER: join(dataDir, 'webview'),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}`,
   };
-  app = spawn(APP, [], { stdio: 'ignore', env: appEnv });
+  app = spawn(APP, [], { stdio: ['ignore', 'ignore', 'pipe'], env: appEnv });
+  // What the app says on its error output, such as a panic, kept for when a step fails.
+  app.stderr.on('data', (data) => appErrors.push(data.toString()));
+  app.on('exit', (code, signal) => appErrors.push(`[the app exited: code ${code}, signal ${signal}]`));
 
   /** Starts the app a second time, which passes its command line to the running copy. */
   const launch = (...args) =>
@@ -1273,6 +1281,71 @@ try {
     for (let tries = 0; tries < 100 && !existsSync(made); tries += 1) await sleep(200);
     await sleep(500);
     assert.deepEqual(probe(made).kinds, ['audio']);
+  });
+
+  /** A download's id in the list, by its file's name. */
+  const idOf = async (name) => {
+    const list = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_downloads'));
+    const found = list.find((download) => download.fileName === name);
+    assert.ok(found, `${name} isn't in the list`);
+    return found.id;
+  };
+
+  await step('a video can be watched while it downloads: its end and start come first, and match the file', async () => {
+    const size = 40 * 1024 * 1024;
+    await addThroughDialogs(page, `${BASE}/file/40M.bin?rate=1M&filename=watch-me.mp4`);
+    await rowFor(page, 'watch-me.mp4').getByText('Downloading', { exact: false }).waitFor();
+    const id = await idOf('watch-me.mp4');
+
+    // As from the right-click menu, whose player the test plays itself.
+    await rowFor(page, 'watch-me.mp4').click({ button: 'right' });
+    assert.equal(await page.getByRole('menuitem', { name: 'Watch while it downloads' }).isDisabled(), false);
+    await page.keyboard.press('Escape');
+    const address = await page.evaluate((id) => window.__TAURI_INTERNALS__.invoke('preview_download', { id }), id);
+    assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/watch-me\.mp4$/);
+
+    const start = await fetch(address, { headers: { Range: 'bytes=0-' } });
+    assert.equal(start.status, 206);
+    assert.equal(start.headers.get('content-type'), 'video/mp4');
+    assert.match(start.headers.get('content-range') ?? '', new RegExp(`^bytes 0-\\d+/${size}$`));
+    const first = Buffer.from(await start.arrayBuffer());
+
+    // As a player does: each answer holds what's on disk, and it asks again for the rest.
+    const tailFrom = size - 1024 * 1024;
+    const pieces = [];
+    let at = tailFrom;
+    while (at < size) {
+      const answer = await fetch(address, { headers: { Range: `bytes=${at}-${size - 1}` } });
+      assert.equal(answer.status, 206);
+      const piece = Buffer.from(await answer.arrayBuffer());
+      assert.ok(piece.length > 0);
+      pieces.push(piece);
+      at += piece.length;
+    }
+    const last = Buffer.concat(pieces);
+    assert.equal(last.length, 1024 * 1024);
+    // The end came while the rest was still on its way.
+    const during = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_downloads'));
+    assert.notEqual(during.find((download) => download.id === id).state, 'completed', 'it had finished already');
+
+    // Nobody else can reach it.
+    assert.equal((await fetch(address.replace(/\/[0-9a-f]{32}\//, '/0000/'))).status, 404);
+
+    await rowFor(page, 'watch-me.mp4').getByText('Complete', { exact: true }).waitFor({ timeout: 120_000 });
+    const whole = readFileSync(join(downloadDir, 'watch-me.mp4'));
+    assert.ok(first.length > 0 && whole.subarray(0, first.length).equals(first), 'the start differs from the file');
+    assert.ok(whole.subarray(tailFrom).equals(last), 'the end differs from the file');
+  });
+
+  await step('a player can read a video through the address it is given', async () => {
+    makeVideo('played.mp4');
+    await addThroughDialogs(page, `${BASE}/static/played.mp4`);
+    await rowFor(page, 'played.mp4').getByText('Complete', { exact: true }).waitFor();
+    const id = await idOf('played.mp4');
+    const address = await page.evaluate((id) => window.__TAURI_INTERNALS__.invoke('preview_download', { id }), id);
+    const played = probe(address);
+    assert.deepEqual(played.kinds, ['audio', 'video']);
+    assert.ok(Math.abs(played.seconds - VIDEO_SECONDS) < 0.5, `lasts ${played.seconds} seconds`);
   });
 
   await step('a file that only looks like an archive is listed as such, and Unpack says why', async () => {

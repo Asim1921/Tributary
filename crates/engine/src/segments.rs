@@ -59,7 +59,18 @@ impl Part {
 pub struct SegmentMap {
     parts: Vec<Part>,
     min_split: u64,
+    /// The file's size, when it's being fetched in order to be played as it comes.
+    ordered: Option<u64>,
 }
+
+/// The piece an ordered file is cut into: at least 4 MiB, and no more than 256 pieces.
+pub fn ordered_chunk(size: u64) -> u64 {
+    (size / 256).max(4 << 20)
+}
+
+/// The end of an ordered file is fetched first as a piece of at most this, so it's whole
+/// soon: a player reads a video's index there, all the way to the end.
+const ORDERED_TAIL: u64 = 2 << 20;
 
 impl SegmentMap {
     /// Divides a file evenly, using fewer parts than `connections` if it's small.
@@ -79,7 +90,11 @@ impl SegmentMap {
             })
             .collect();
 
-        Self { parts, min_split }
+        Self {
+            parts,
+            min_split,
+            ordered: None,
+        }
     }
 
     /// Rebuilds the map from saved segments, with nothing in progress.
@@ -88,17 +103,87 @@ impl SegmentMap {
             .iter()
             .map(|segment| Part::new(segment.start, segment.end, segment.written))
             .collect();
-        Self { parts, min_split }
+        Self {
+            parts,
+            min_split,
+            ordered: None,
+        }
+    }
+
+    /// Cuts what's left into pieces fetched in order, so the file can be played as it
+    /// comes: the piece holding its end first, as a video's index is often there, then
+    /// always the earliest piece left. Only for a map nobody is working on.
+    pub fn into_ordered(self, size: u64) -> Self {
+        let chunk = ordered_chunk(size);
+        let mut parts = Vec::new();
+        // What's left, with stretches that meet joined, so the pieces come out even.
+        let mut left: Vec<(u64, u64)> = Vec::new();
+        let mut sorted = self.parts;
+        sorted.sort_by_key(|part| part.start);
+        for part in sorted {
+            let done_to = part.start + part.written;
+            if part.written > 0 {
+                parts.push(Part::new(part.start, done_to, part.written));
+            }
+            if done_to < part.end {
+                match left.last_mut() {
+                    Some((_, end)) if *end == done_to => *end = part.end,
+                    _ => left.push((done_to, part.end)),
+                }
+            }
+        }
+        for (start, mut end) in left {
+            if end == size && end - start > ORDERED_TAIL {
+                parts.push(Part::new(size - ORDERED_TAIL, size, 0));
+                end = size - ORDERED_TAIL;
+            }
+            let mut from = start;
+            while from < end {
+                let to = from.saturating_add(chunk).min(end);
+                parts.push(Part::new(from, to, 0));
+                from = to;
+            }
+        }
+        parts.sort_by_key(|part| part.start);
+        Self {
+            parts,
+            min_split: self.min_split,
+            ordered: Some(size),
+        }
+    }
+
+    /// Fetches the pieces already cut in order, as `into_ordered` does, without cutting
+    /// them again.
+    pub fn in_order(mut self, size: u64) -> Self {
+        self.ordered = Some(size);
+        self
+    }
+
+    /// The free piece to hand out next.
+    fn next_free(&self) -> Option<usize> {
+        let free = |part: &&Part| !part.owned && !part.is_done();
+        match self.ordered {
+            None => self.parts.iter().position(|part| free(&part)),
+            Some(size) => {
+                let candidates = self.parts.iter().enumerate().filter(|(_, part)| free(part));
+                let mut earliest: Option<(usize, u64)> = None;
+                for (index, part) in candidates {
+                    if part.end == size {
+                        return Some(index);
+                    }
+                    if earliest.is_none_or(|(_, start)| part.start < start) {
+                        earliest = Some((index, part.start));
+                    }
+                }
+                earliest.map(|(index, _)| index)
+            }
+        }
     }
 
     /// Hands out free work. When none is left, splits the part with the most
     /// remaining, so a finished connection helps a slower one.
     pub fn claim(&mut self) -> Option<Claim> {
-        if let Some(index) = self
-            .parts
-            .iter()
-            .position(|part| !part.owned && !part.is_done())
-        {
+        if let Some(index) = self.next_free() {
             let part = &mut self.parts[index];
             part.owned = true;
             part.fetched = part.written;
@@ -194,6 +279,82 @@ impl SegmentMap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_ordered_file_fetches_its_end_then_from_its_start() {
+        let size = 20 << 20;
+        let mut map = SegmentMap::new(size, 4, 1 << 20).into_ordered(size);
+        // The last 2 MiB first, then 4 MiB pieces in order.
+        let first = map.claim().unwrap();
+        assert_eq!((first.from, first.end), (18 << 20, size));
+        let next: Vec<(u64, u64)> = (0..5)
+            .map(|_| map.claim().map(|claim| (claim.from, claim.end)).unwrap())
+            .collect();
+        assert_eq!(
+            next,
+            [
+                (0, 4 << 20),
+                (4 << 20, 8 << 20),
+                (8 << 20, 12 << 20),
+                (12 << 20, 16 << 20),
+                (16 << 20, 18 << 20)
+            ]
+        );
+    }
+
+    #[test]
+    fn ordering_keeps_what_was_already_written() {
+        let saved = [
+            Segment {
+                start: 0,
+                end: 10 << 20,
+                written: 3 << 20,
+            },
+            Segment {
+                start: 10 << 20,
+                end: 20 << 20,
+                written: 10 << 20,
+            },
+        ];
+        let map = SegmentMap::from_saved(&saved, 1 << 20).into_ordered(20 << 20);
+        let parts = map.snapshot();
+        assert_eq!(
+            parts[0],
+            Segment {
+                start: 0,
+                end: 3 << 20,
+                written: 3 << 20
+            }
+        );
+        assert_eq!(
+            parts[1],
+            Segment {
+                start: 3 << 20,
+                end: 7 << 20,
+                written: 0
+            }
+        );
+        assert_eq!(
+            parts[2],
+            Segment {
+                start: 7 << 20,
+                end: 10 << 20,
+                written: 0
+            }
+        );
+        assert_eq!(map.total_written(), 13 << 20);
+        // The finished end isn't fetched again: the earliest gap comes first.
+        let mut map = map;
+        assert_eq!(map.claim().unwrap().from, 3 << 20);
+    }
+
+    #[test]
+    fn a_large_ordered_file_is_cut_into_no_more_than_256_pieces() {
+        let size: u64 = 10 << 30;
+        let map = SegmentMap::new(size, 8, 1 << 20).into_ordered(size);
+        assert!(map.snapshot().len() <= 257, "{}", map.snapshot().len());
+        assert_eq!(ordered_chunk(1 << 20), 4 << 20);
+    }
+
     use super::*;
 
     const MIB: u64 = 1 << 20;

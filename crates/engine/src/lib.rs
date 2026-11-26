@@ -42,7 +42,7 @@ pub use checksum::Checksum;
 pub use disk::{copy_mark, mark_from_internet};
 pub use engine::{
     Config, DownloadEdit, Engine, Event, FetchedPage, FileInfo, ManualProxy, NetworkOptions,
-    NewDownload, ProxyMode, QueueInfo, ServerLimit,
+    NewDownload, PreviewFile, ProxyMode, QueueInfo, ServerLimit,
 };
 pub use error::Error;
 pub use limits::Quota;

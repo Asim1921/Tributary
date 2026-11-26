@@ -1727,3 +1727,47 @@ async fn survives_the_process_being_killed_mid_download() {
         "fetched {sent} bytes after the kill"
     );
 }
+
+// Playing as it comes
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_played_as_it_comes_fetches_its_end_and_start_first() {
+    let fixture = fixture().await;
+    let size = 64 * MIB;
+    // Slow enough that the order shows: each connection gets 1 MiB a second.
+    let id = fixture.start("/file/64M.bin?rate=1M");
+    fixture.wait_for_progress(id, 512 << 10).await;
+    fixture.engine.play_in_order(id).await.unwrap();
+
+    // Before half the file is in, its last piece and its first stretch are.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let preview = fixture.engine.preview_file(id).unwrap();
+        let has_end = preview.ready.iter().any(|&(_, end)| end == size);
+        let from_start = preview
+            .ready
+            .first()
+            .is_some_and(|&(start, end)| start == 0 && end >= 2 * MIB);
+        if has_end && from_start {
+            let total: u64 = preview.ready.iter().map(|(start, end)| end - start).sum();
+            assert!(total < size / 2 + 8 * MIB, "only after {total} bytes");
+            assert!(preview.path.as_ref().is_some_and(|path| path.exists()));
+            assert!(preview.running);
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never got its end and start: {:?}",
+            preview.ready
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let done = fixture.engine.wait(id).await.unwrap();
+    assert_eq!(done.state, State::Completed);
+    let path = done.final_path.unwrap();
+    assert_eq!(sha256_of(&path), content::sha256(1, size));
+    let finished = fixture.engine.preview_file(id).unwrap();
+    assert!(finished.complete);
+    assert_eq!(finished.ready, [(0, size)]);
+}
