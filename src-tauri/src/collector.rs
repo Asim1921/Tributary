@@ -234,7 +234,7 @@ impl Collection {
         else {
             return;
         };
-        let Some(set) = archive_set(&name) else {
+        let Some(set) = archive::set_name(&name) else {
             return;
         };
         if self.packages[from].name == set {
@@ -410,44 +410,6 @@ fn restore_bracket<'a>(whole: &'a str, trimmed: &'a str) -> &'a str {
     } else {
         trimmed
     }
-}
-
-/// The name of the archive a file is part of, when its name shows it's one part of
-/// several: `film.part2.rar`, `film.r01`, `film.7z.003`, `film.zip.001`, `film.z01`, or
-/// `film.rar` itself, whose other parts are `.r00` onwards.
-pub fn archive_set(name: &str) -> Option<String> {
-    let lower = name.to_ascii_lowercase();
-    let (stem, extension) = lower.rsplit_once('.')?;
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-    let keep = |length: usize| name[..length].to_owned();
-
-    // film.part01.rar
-    if extension == "rar" {
-        if let Some((base, part)) = stem.rsplit_once('.')
-            && let Some(number) = part.strip_prefix("part")
-            && digits(number)
-        {
-            return Some(keep(base.len()));
-        }
-        return Some(keep(stem.len()));
-    }
-    // film.r00, film.z01
-    if extension.len() == 3
-        && (extension.starts_with('r') || extension.starts_with('z'))
-        && digits(&extension[1..])
-    {
-        return Some(keep(stem.len()));
-    }
-    // film.7z.001, film.zip.001, film.001
-    if digits(extension) && extension.len() == 3 {
-        let base = stem
-            .strip_suffix(".7z")
-            .or_else(|| stem.strip_suffix(".zip"))
-            .or_else(|| stem.strip_suffix(".rar"))
-            .unwrap_or(stem);
-        return Some(keep(base.len()));
-    }
-    None
 }
 
 /// A first name for a package of new addresses: their site, when they share one, or
@@ -798,27 +760,6 @@ ftp://ftp.example.org/pub/file.iso and again https://example.com/a.part1.rar; no
             ])
         );
         assert!(find_links("nothing here, just words").is_empty());
-    }
-
-    #[test]
-    fn split_archives_are_named_by_their_set() {
-        let cases = [
-            ("Film.part01.rar", Some("Film")),
-            ("Film.part2.rar", Some("Film")),
-            ("Film.rar", Some("Film")),
-            ("Film.r00", Some("Film")),
-            ("Film.z01", Some("Film")),
-            ("Film.7z.001", Some("Film")),
-            ("Film.zip.002", Some("Film")),
-            ("Film.001", Some("Film")),
-            ("Film.zip", None),
-            ("Film.mkv", None),
-            ("setup.exe", None),
-            ("photo.raw", None),
-        ];
-        for (name, set) in cases {
-            assert_eq!(archive_set(name).as_deref(), set, "{name}");
-        }
     }
 
     #[test]

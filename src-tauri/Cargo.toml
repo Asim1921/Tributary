@@ -13,6 +13,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+archive = { path = "../crates/archive" }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 drag = "2.1.1"
