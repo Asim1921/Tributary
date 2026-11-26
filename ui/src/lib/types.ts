@@ -357,3 +357,37 @@ export interface TorrentPreview {
   name: string;
   files: { name: string; size: number }[];
 }
+
+/** Where a collected link is in being checked. */
+export type LinkStatus = 'waiting' | 'checking' | 'online' | 'page' | 'offline';
+
+/** A link in the Link Collector. */
+export interface CollectedLink {
+  id: number;
+  url: string;
+  name: string | null;
+  size: number | null;
+  resumable: boolean;
+  status: LinkStatus;
+  /** Why it's offline, in the app's words. */
+  problem: string | null;
+  /** The cloud storage site it's shared from, such as Google Drive. */
+  site: string | null;
+  /** The same address is already in the download list. */
+  inList: boolean;
+}
+
+/** Links in the Link Collector that belong together. */
+export interface LinkPackage {
+  id: number;
+  name: string;
+  namedByApp: boolean;
+  links: CollectedLink[];
+}
+
+/** What adding links to the Link Collector did. */
+export interface CollectorAdded {
+  added: number;
+  repeated: number;
+  overLimit: number;
+}

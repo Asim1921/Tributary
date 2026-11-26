@@ -58,6 +58,25 @@ If Tributary is already running, these go to the running copy.
 
 Many sites give links that only work for a while. If one stops working before a download finishes, the list says **Link expired**. Right-click it and choose **Get a fresh link**: the page the file came from opens in your browser, and the next time the browser hands Tributary a file of the same name, the download carries on from where it stopped, with the browser's new link and cookies, instead of starting again. If the server says the file itself has changed, it starts again so the result is never a mix. A download added by its address alone doesn't know its page, so Tributary asks you to find it.
 
+## Link Collector
+
+For many links at once, open **Link Collector** on the toolbar, or **Many links…** in **Add URL**. Paste any text with links in it, such as a forum post, an e-mail or a web page's source, and Tributary picks the links out, each once.
+
+- **Each link is checked first**, a few at a time: its file's name and size, and whether it's still there. A link that's gone says why, and **Remove offline** clears them all. Nothing downloads until you choose **Start now** or **Download later**.
+- **Packages.** Links pasted together form a package, named after their site. Parts of a split archive, such as `Film.part1.rar` and `Film.part2.rar`, or `Film.7z.001` onwards, are put in a package of their own name once their names are known. Click a package's name to rename it, and **New package** puts the chosen links in one of their own. With **Put each package in a folder of its own name**, each package downloads into a folder of that name.
+- **From the browser.** When the extension sends all the links on a page, **To the Link Collector** moves the chosen ones here, with the browser's cookies for checking and downloading them. Cookies are kept in memory only.
+- **From the clipboard.** With **Options > Browser > Offer to download links copied to the clipboard** on, copying several download links at once opens the Link Collector with them. Links to ordinary pages don't count.
+- A link already in the download list is marked **In the list**. Collected links are kept until they're downloaded or removed, even when Tributary closes.
+
+## Cloud storage links
+
+Public share links from **Google Drive**, **Dropbox**, **OneDrive** (with SharePoint and work accounts) and **MediaFire** lead to a page about the file rather than the file. Tributary turns each into the file itself, every time the download starts or resumes, so it can use several connections and resume as with any other file. The share link stays the download's address, because the file's own address on these sites often expires within hours. They work in **Add URL**, the Link Collector and from the browser.
+
+- **Google Drive**: a file too large for Google to scan for viruses is downloaded anyway, as its **Download anyway** button would. Google Docs, Sheets and Slides are saved as Word, Excel and PowerPoint files. A folder can't be downloaded as one: open it and add its files.
+- **Dropbox**: a shared folder comes as a ZIP.
+- **Only what's shared with anyone who has the link.** A private file, one that needs a login, and Google Drive's "too many people have downloaded this file recently" are explained and left alone. Tributary never gets past a login, a captcha or a site's limits.
+- Cookies and logins for the share site aren't sent on to the server holding the file.
+
 ## Mirrors and Metalinks
 
 - **Mirrors.** If a file is on more than one server, put the other addresses in **Properties > Mirrors**, one a line. Parts of the file then come from all of them at once, with each new connection going to whichever server is least busy. A mirror that fails, or turns out to hold a file of another size, is left out and the others carry on. Cookies and logins only ever go to the file's own site. Mirrors don't check each other's contents, so add a checksum when you can.

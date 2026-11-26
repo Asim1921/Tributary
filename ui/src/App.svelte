@@ -4,6 +4,7 @@
 
   import AddUrlDialog from './components/AddUrlDialog.svelte';
   import BatchDialog from './components/BatchDialog.svelte';
+  import CollectorDialog from './components/CollectorDialog.svelte';
   import CompleteDialog from './components/CompleteDialog.svelte';
   import ContextMenu, { type MenuItem } from './components/ContextMenu.svelte';
   import DeleteDialog from './components/DeleteDialog.svelte';
@@ -74,6 +75,7 @@
     | { kind: 'options' }
     | { kind: 'scheduler' }
     | { kind: 'grabber' }
+    | { kind: 'collector' }
     | { kind: 'shutdown'; seconds: number }
     | { kind: 'login'; id: number }
     | { kind: 'scan'; file: string; problem: string }
@@ -132,6 +134,10 @@
       if (!dialog) dialog = { kind: 'torrent', url };
     });
     void api.onUpdateReady((ready) => (update = ready));
+    // Several links copied at once were collected: show them, unless something's open.
+    void api.onCollectorOpen(() => {
+      if (!dialog) dialog = { kind: 'collector' };
+    });
     api
       .waitingUpdate()
       .then((ready) => (update = ready ?? update))
@@ -396,6 +402,9 @@
       case 'grabber':
         dialog = { kind: 'grabber' };
         break;
+      case 'collector':
+        dialog = { kind: 'collector' };
+        break;
       case 'startQueue':
         if (targetQueue) api.startQueue(targetQueue.id).catch(showError);
         break;
@@ -654,7 +663,12 @@
 {/if}
 
 {#if dialog?.kind === 'add'}
-  <AddUrlDialog history={settings?.urlHistory ?? []} onsubmit={submitUrl} onclose={closeDialog} />
+  <AddUrlDialog
+    history={settings?.urlHistory ?? []}
+    onsubmit={submitUrl}
+    oncollector={() => (dialog = { kind: 'collector' })}
+    onclose={closeDialog}
+  />
 {:else if dialog?.kind === 'start'}
   <StartDialog
     url={dialog.url}
@@ -726,6 +740,13 @@
         .then(() => downloads.refresh())
         .catch(showError);
     }}
+    oncollect={(urls) => {
+      const token = dialog?.kind === 'batch' ? dialog.token : 0;
+      api
+        .collectorAddCapture(token, urls)
+        .then(() => (dialog = { kind: 'collector' }))
+        .catch(showError);
+    }}
     onclose={() => {
       const token = dialog?.kind === 'batch' ? dialog.token : 0;
       closeDialog();
@@ -787,6 +808,16 @@
     }}
     onexport={exportData}
     onimport={importData}
+    onclose={closeDialog}
+  />
+{:else if dialog?.kind === 'collector'}
+  <CollectorDialog
+    {defaultFolder}
+    queues={downloads.queues}
+    onstarted={() => {
+      closeDialog();
+      void downloads.refresh();
+    }}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'grabber'}

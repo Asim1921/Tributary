@@ -80,7 +80,7 @@ Move each Windows-only part behind `platform/` and write the other two versions:
 ### M25: Release 0.4.0
 - Every new `done` row in the checklist has a named test, and the sabotage check is done (each new e2e test fails with its feature broken).
 - Update the README, the website in all five languages, and TRANSLATIONS.md with the new text.
-- `node scripts/release` (the M13 one-command build) for each system, then a LinkedIn post in `ad/` as before.
+- `website/scripts/release.ps1 -Version 0.4.0` (the M13 one-command build), extended for the other systems in M24, then a LinkedIn post in `ad/` as before.
 
 ## Still left out
 DRM or encrypted video, getting around logins, captchas or premium limits, live streams, Usenet and debrid services (could be considered after 0.4), and a kernel driver to capture from any application.

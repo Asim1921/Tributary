@@ -17,10 +17,12 @@
     /** Whether these are every picture and video on a page. */
     gallery?: boolean;
     onsubmit: (urls: string[], folder: string, queueId: number | null, later: boolean) => void;
+    /** Sends the chosen links to the Link Collector, to be checked and sorted first. */
+    oncollect?: (urls: string[]) => void;
     onclose: () => void;
   }
 
-  let { items, defaultFolder, queues, title, gallery, onsubmit, onclose }: Props = $props();
+  let { items, defaultFolder, queues, title, gallery, onsubmit, oncollect, onclose }: Props = $props();
 
   let chosen = $state(new Set(untrack(() => items.map((item) => item.url))));
   let filter = $state('');
@@ -169,6 +171,16 @@
 
   {#snippet footer()}
     <button type="button" onclick={onclose}>{t('Cancel')}</button>
+    {#if oncollect && !gallery}
+      <button
+        type="button"
+        id="batch-to-collector"
+        disabled={chosenShown.length === 0}
+        onclick={() => oncollect(chosenShown.map((item) => item.url))}
+      >
+        {t('To the Link Collector')}
+      </button>
+    {/if}
     <button type="button" disabled={chosenShown.length === 0} onclick={() => submit(true)}>
       {t('Download later')}
     </button>

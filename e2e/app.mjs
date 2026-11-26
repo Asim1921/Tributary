@@ -75,6 +75,10 @@ async function step(name, run) {
       await shot(activePage, 'failure').catch(() => {});
       const rows = await activePage.locator('tbody tr').allInnerTexts().catch(() => []);
       console.log(`     rows: ${rows.map((row) => row.replace(/\s+/g, ' ')).join(' | ')}`);
+      const collected = await activePage
+        .evaluate(() => window.__TAURI_INTERNALS__.invoke('collector_list'))
+        .catch(() => []);
+      if (collected.length > 0) console.log(`     collector: ${JSON.stringify(collected)}`);
       const failed = await activePage
         .evaluate(() => window.__TAURI_INTERNALS__.invoke('list_downloads'))
         .catch(() => []);
@@ -748,6 +752,34 @@ try {
     await inOptions('Proxy', () => page.getByLabel('Connect through').selectOption('system'));
   });
 
+  await step('a Google Drive share link shows its real file in the Link Collector, and downloads it', async () => {
+    // The test server stands in for Google Drive when it's the proxy.
+    await inOptions('Proxy', async () => {
+      await page.getByLabel('Connect through').selectOption('manual');
+      await page.getByLabel('Proxy address').fill(BASE);
+    });
+    try {
+      const share = 'http://drive.google.com/file/d/largeFile01/view?usp=sharing';
+      await page.getByRole('button', { name: 'Link Collector' }).click();
+      await page.locator('#collector-text').fill(`${share}\nhttp://drive.google.com/file/d/quotaFile01/view`);
+      await page.getByRole('button', { name: 'Add links' }).click();
+
+      const link = page.locator(`#collector-packages li[data-url="${share}"]`);
+      await link.getByText('Online').waitFor({ timeout: 15000 });
+      await link.getByText('large.bin').waitFor();
+      await link.getByText('Google Drive').waitFor();
+      await page.getByText('too many people have downloaded it', { exact: false }).waitFor();
+
+      await page.locator('#collector-folder').fill(downloadDir);
+      await page.locator('#collector-package-folders').uncheck();
+      await page.getByRole('button', { name: 'Start now' }).click();
+      await rowFor(page, 'large.bin').getByText('Complete').waitFor();
+      assert.equal(await sha256(join(downloadDir, 'large.bin')), execFileSync(SERVER, ['sha256', '3M.bin', '12'], { encoding: 'utf8' }).trim());
+    } finally {
+      await inOptions('Proxy', () => page.getByLabel('Connect through').selectOption('system'));
+    }
+  });
+
   await step('a bad proxy address is refused with a clear message', async () => {
     await inOptions('Proxy', async () => {
       await page.getByLabel('Connect through').selectOption('manual');
@@ -1078,6 +1110,73 @@ try {
     assert.equal(await sha256(join(downloadDir, '1M.ba')), expectedSha256('1M.ba'));
   });
 
+  /** The Link Collector's package of this name. */
+  const packageNamed = (name) => page.locator(`#collector-packages section[data-package="${name}"]`);
+  const collectedLink = (url) => page.locator(`#collector-packages li[data-url="${url}"]`);
+
+  await step('the Link Collector checks pasted links, puts a split archive together and downloads into package folders', async () => {
+    const part1 = `${BASE}/file/1M.ca?filename=Show.part1.rar`;
+    const part2 = `${BASE}/file/2M.cb?filename=Show.part2.rar`;
+    const plain = `${BASE}/file/1M.cc`;
+    const gone = `${BASE}/file/1M.cd?fail=404&fail_times=99`;
+
+    await page.getByRole('button', { name: 'Add URL' }).first().click();
+    await page.getByRole('button', { name: 'Many links…' }).click();
+    await page.getByRole('heading', { name: 'Link Collector' }).waitFor();
+    await page
+      .locator('#collector-text')
+      .fill(`Here are the parts: ${part1}, and ${part2}.\n<a href="${plain}">extra</a> and a dead one ${gone} — plus ${plain} again.`);
+    await page.getByRole('button', { name: 'Add links' }).click();
+    await page.locator('#collector-note').getByText('4 links added').waitFor();
+
+    // The parts of the archive come together once their names are known.
+    await packageNamed('Show').locator('li', { hasText: 'Online' }).nth(1).waitFor({ timeout: 15000 });
+    await collectedLink(gone).getByText('Offline').waitFor();
+    await packageNamed('127.0.0.1').getByText('the server answered 404', { exact: false }).waitFor();
+    await shot(page, '13b-collector');
+
+    await page.getByRole('button', { name: 'Remove offline' }).click();
+    await collectedLink(gone).waitFor({ state: 'detached' });
+    await page.locator('#collector-folder').fill(downloadDir);
+    await page.getByRole('button', { name: 'Start now' }).click();
+    await page.getByRole('heading', { name: 'Link Collector' }).waitFor({ state: 'hidden' });
+
+    await rowFor(page, 'Show.part1.rar').getByText('Complete').waitFor();
+    await rowFor(page, 'Show.part2.rar').getByText('Complete').waitFor();
+    await rowFor(page, '1M.cc').getByText('Complete').waitFor();
+    assert.equal(await sha256(join(downloadDir, 'Show', 'Show.part1.rar')), expectedSha256('1M.ca'));
+    assert.equal(await sha256(join(downloadDir, 'Show', 'Show.part2.rar')), expectedSha256('2M.cb'));
+    assert.equal(await sha256(join(downloadDir, '127.0.0.1', '1M.cc')), expectedSha256('1M.cc'));
+    assert.equal(await rowFor(page, '1M.cd').count(), 0, 'the offline link was downloaded');
+
+    // What was downloaded has left the collector; it's kept in a file between runs.
+    const saved = JSON.parse(readFileSync(join(dataDir, 'collector.json'), 'utf8'));
+    assert.deepEqual(saved.packages, []);
+  });
+
+  await step('links sent from a page can go to the Link Collector, keeping their cookies', async () => {
+    const url = `${BASE}/file/1M.ce?require_cookie=collected%3D1`;
+    const reply = await askHost({
+      type: 'batch',
+      items: [{ url, cookies: 'collected=1', referrer: `${BASE}/` }],
+    });
+    assert.equal(reply.ok, true);
+
+    await page.getByRole('heading', { name: 'Download links' }).waitFor();
+    await page.getByRole('button', { name: 'To the Link Collector' }).click();
+    await page.getByRole('heading', { name: 'Link Collector' }).waitFor();
+    // The check itself needed the cookie: without it the server answers 403.
+    await collectedLink(url).getByText('Online').waitFor({ timeout: 15000 });
+
+    await page.locator('#collector-folder').fill(downloadDir);
+    await page.locator('#collector-package-folders').uncheck();
+    await page.getByRole('button', { name: 'Start now' }).click();
+    await rowFor(page, '1M.ce').getByText('Complete').waitFor();
+    assert.equal(await sha256(join(downloadDir, '1M.ce')), expectedSha256('1M.ce'));
+    const saved = readFileSync(join(dataDir, 'collector.json'), 'utf8');
+    assert.ok(!saved.includes('collected=1'), 'the cookie was saved with the collector');
+  });
+
   await step('the host refuses what it should', async () => {
     for (const url of ['file:///C:/Windows/win.ini', 'javascript:alert(1)', 'not a url']) {
       const reply = await askHost({ type: 'download', url });
@@ -1152,6 +1251,56 @@ try {
       clipboard("Set-Clipboard -Value 'just some ordinary copied words'");
       await sleep(2500);
       assert.equal(await page.getByRole('dialog').count(), 0);
+
+      await inOptions('Browser', () =>
+        page.getByLabel('Offer to download links copied to the clipboard').uncheck(),
+      );
+    } finally {
+      if (before === null) {
+        clipboard("Set-Clipboard -Value $null");
+      } else {
+        writeFileSync(join(dataDir, 'clipboard.txt'), before);
+        clipboard(`Get-Content -Raw -LiteralPath '${join(dataDir, 'clipboard.txt')}' | Set-Clipboard`);
+      }
+    }
+  });
+
+  await step('several copied download links go to the Link Collector, ordinary page links do not', async () => {
+    const kind = clipboard(
+      `Add-Type -AssemblyName System.Windows.Forms;
+       $c = [System.Windows.Forms.Clipboard];
+       if ($c::ContainsImage() -or $c::ContainsFileDropList()) { 'other' }
+       elseif ($c::ContainsText()) { 'text' } else { 'empty' }`,
+    );
+    if (kind === 'other') {
+      console.log('     skipped: something other than text is on the clipboard');
+      return;
+    }
+    const before = kind === 'text' ? clipboard('Get-Clipboard -Raw') : null;
+    const text = join(dataDir, 'copied.txt');
+
+    try {
+      await inOptions('Browser', () =>
+        page.getByLabel('Offer to download links copied to the clipboard').check(),
+      );
+
+      // Two pages are no reason to open anything.
+      writeFileSync(text, `See ${BASE}/ and ${BASE}/video for more.`);
+      clipboard(`Get-Content -Raw -LiteralPath '${text}' | Set-Clipboard`);
+      await sleep(2500);
+      assert.equal(await page.getByRole('dialog').count(), 0);
+
+      writeFileSync(text, `Mirror list:\n${BASE}/file/1M.zip?run=copied1\n${BASE}/file/2M.zip?run=copied2\nHome: ${BASE}/`);
+      clipboard(`Get-Content -Raw -LiteralPath '${text}' | Set-Clipboard`);
+      await page.getByRole('heading', { name: 'Link Collector' }).waitFor({ timeout: 8000 });
+      await page.locator(`#collector-packages li[data-url="${BASE}/file/1M.zip?run=copied1"]`).waitFor();
+      await page.locator(`#collector-packages li[data-url="${BASE}/file/2M.zip?run=copied2"]`).waitFor();
+      assert.equal(await page.locator('#collector-packages li[data-url]').count(), 2);
+
+      await page.getByRole('button', { name: 'Select all' }).click();
+      await page.getByRole('button', { name: 'Remove', exact: true }).click();
+      await page.getByText('No links collected yet.').waitFor();
+      await page.getByRole('button', { name: 'Close' }).click();
 
       await inOptions('Browser', () =>
         page.getByLabel('Offer to download links copied to the clipboard').uncheck(),

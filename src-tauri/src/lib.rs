@@ -4,6 +4,7 @@
 mod messages;
 mod after_queue;
 mod capture;
+mod collector;
 mod commands;
 mod data;
 mod finishing;
@@ -193,8 +194,34 @@ fn watch_clipboard(app: AppHandle) {
             if !settings.watch_clipboard {
                 continue;
             }
-            let link = system::clipboard_text()
-                .and_then(|text| system::download_link(&text, &settings.capture_types));
+            let Some(text) = system::clipboard_text() else {
+                continue;
+            };
+            // Several download links copied at once go to the Link Collector to be looked
+            // over. Links to ordinary pages, as any copied paragraph may hold, don't count.
+            let links: Vec<String> = collector::find_links(&text)
+                .into_iter()
+                .filter(|link| {
+                    engine::share::site_of(link).is_some()
+                        || system::download_link(link, &settings.capture_types).is_some()
+                })
+                .collect();
+            if links.len() > 1 {
+                let files = links
+                    .into_iter()
+                    .map(|url| Captured {
+                        url,
+                        ..Captured::default()
+                    })
+                    .collect();
+                let added = collector::collect(&app, files);
+                if added.added > 0 {
+                    show_main_window(&app);
+                    let _ = app.emit("collector-open", ());
+                }
+                continue;
+            }
+            let link = system::download_link(&text, &settings.capture_types);
             if let Some(url) = link {
                 let file = Captured {
                     url,
@@ -546,6 +573,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         checking: Mutex::default(),
         notices: Mutex::default(),
         grabber: Grabber::open(data_dir.join("projects.json")),
+        collector: collector::Collector::open(data_dir.join("collector.json")),
     });
     app.state::<AppState>().attach_site_logins();
     build_tray(app)?;
@@ -559,6 +587,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     capture::serve(app.handle().clone());
     video::finish_leftovers(app.handle());
     watch_clipboard(app.handle().clone());
+    // Links collected before the app was closed and not yet checked.
+    collector::check_waiting(app.handle());
     site_grabber::watch_schedule(app.handle().clone());
 
     // Only an installed copy registers, so a test can't redirect the real browsers.
@@ -645,6 +675,15 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_downloads,
+            collector::collector_list,
+            collector::collector_add_text,
+            collector::collector_add_clipboard,
+            collector::collector_add_capture,
+            collector::collector_remove,
+            collector::collector_recheck,
+            collector::collector_rename,
+            collector::collector_move,
+            collector::collector_start,
             commands::inspect_url,
             commands::add_download,
             commands::pause_download,

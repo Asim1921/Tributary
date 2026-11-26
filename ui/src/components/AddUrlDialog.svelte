@@ -6,10 +6,12 @@
   interface Props {
     history: string[];
     onsubmit: (url: string) => void;
+    /** Opens the Link Collector, for many links at once. */
+    oncollector?: () => void;
     onclose: () => void;
   }
 
-  let { history, onsubmit, onclose }: Props = $props();
+  let { history, onsubmit, oncollector, onclose }: Props = $props();
 
   let url = $state('');
   const valid = $derived(isDownloadableUrl(url));
@@ -45,7 +47,16 @@
   </form>
 
   {#snippet footer()}
+    {#if oncollector}
+      <button type="button" class="aside" onclick={oncollector}>{t('Many links…')}</button>
+    {/if}
     <button type="button" onclick={onclose}>{t('Cancel')}</button>
     <button type="submit" form="add-url" class="primary" disabled={!valid}>{t('Continue')}</button>
   {/snippet}
 </Modal>
+
+<style>
+  .aside {
+    margin-inline-end: auto;
+  }
+</style>

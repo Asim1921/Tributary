@@ -56,6 +56,7 @@ pub struct AppState {
     /// Downloads waiting to be told of in a Windows notification.
     pub notices: Mutex<crate::notices::Notices>,
     pub grabber: Grabber,
+    pub collector: crate::collector::Collector,
 }
 
 impl AppState {
@@ -476,12 +477,12 @@ pub struct FileInfoView {
 #[serde(rename_all = "camelCase")]
 pub struct AddRequest {
     url: String,
-    dest_dir: Option<PathBuf>,
+    pub(crate) dest_dir: Option<PathBuf>,
     file_name: Option<String>,
     description: Option<String>,
     #[serde(default)]
-    paused: bool,
-    queue_id: Option<i64>,
+    pub(crate) paused: bool,
+    pub(crate) queue_id: Option<i64>,
     category: Option<String>,
     username: Option<String>,
     password: Option<String>,

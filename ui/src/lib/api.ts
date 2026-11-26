@@ -27,6 +27,8 @@ import type {
   ListView,
   PhoneStatus,
   TorrentPreview,
+  LinkPackage,
+  CollectorAdded,
 } from './types';
 
 /** What the app says when a server wants a login it doesn't have. */
@@ -190,3 +192,27 @@ export async function pickFolder(current?: string): Promise<string | null> {
   const chosen = await open({ directory: true, multiple: false, defaultPath: current });
   return typeof chosen === 'string' ? chosen : null;
 }
+
+// The Link Collector
+export const collectorList = () => invoke<LinkPackage[]>('collector_list');
+export const collectorAddText = (text: string) => invoke<CollectorAdded>('collector_add_text', { text });
+export const collectorAddClipboard = () => invoke<CollectorAdded>('collector_add_clipboard');
+export const collectorAddCapture = (token: number, urls: string[]) =>
+  invoke<CollectorAdded>('collector_add_capture', { token, urls });
+export const collectorRemove = (ids: number[]) => invoke<void>('collector_remove', { ids });
+export const collectorRecheck = (ids: number[]) => invoke<void>('collector_recheck', { ids });
+export const collectorRename = (packageId: number, name: string) =>
+  invoke<void>('collector_rename', { package: packageId, name });
+export const collectorMove = (ids: number[], packageId: number | null, name: string | null) =>
+  invoke<void>('collector_move', { ids, package: packageId, name });
+export const collectorStart = (
+  ids: number[],
+  destDir: string,
+  packageFolders: boolean,
+  queueId: number | null,
+  paused: boolean,
+) => invoke<number>('collector_start', { ids, destDir, packageFolders, queueId, paused });
+export const onCollector = (handler: (packages: LinkPackage[]) => void): Promise<UnlistenFn> =>
+  listen<LinkPackage[]>('collector', (event) => handler(event.payload));
+export const onCollectorOpen = (handler: () => void): Promise<UnlistenFn> =>
+  listen('collector-open', () => handler());
