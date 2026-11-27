@@ -30,7 +30,7 @@ New features have to work on all three systems. Windows-only calls stay behind a
 ### M19: Link Collector and cloud share links
 - A **Link Collector** window. You paste or drop many links, or send them from clipboard watching or the "all links on page" menu. Links are grouped into packages by name and site, duplicates are removed, and each one is checked first (name, size, online or offline). Then you start or queue a whole package or pick what you want.
 - **Resolvers** that turn public share links into the real file: Google Drive, including the large-file "can't scan for viruses" page; Dropbox (`dl=1`); OneDrive and SharePoint public links; MediaFire.
-- **MEGA**: the file is decrypted with AES-CTR using the key in the link's `#fragment`. This is a stretch goal for this milestone, otherwise it moves to M22.
+- **MEGA**: moved to M22 and done there (2026-11-27).
 - Where it fits: a `crates/engine/src/resolve/` module (one file per host), called before a link enters the store. The collector UI goes under `ui/src/components`.
 - **Never**: get around login, captcha or quota walls, or hosts' premium-only limits. Public links only, with the same position on terms as video.
 - Tests: fake Drive, Dropbox, OneDrive and MediaFire responses in `crates/testserver/src/scenario.rs`. Real public sample files checked by hand-run scripts.
