@@ -1348,6 +1348,35 @@ try {
     assert.ok(Math.abs(played.seconds - VIDEO_SECONDS) < 0.5, `lasts ${played.seconds} seconds`);
   });
 
+  await step('gallery-dl finds full-size pictures on a page, which save through the Page media queue', async () => {
+    const fake = join(grabDir, 'fake-gallery-dl.cmd');
+    writeFileSync(fake, `@node "${join(import.meta.dirname, 'fake-gallery-dl.mjs')}" %*\r\n`);
+    await inOptions('Video', () => page.getByLabel('gallery-dl program').fill(fake));
+
+    const lookAt = async (address) => {
+      await page.getByRole('button', { name: 'Add URL' }).first().click();
+      await page.getByLabel('Address').fill(address);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.locator('#start-gallery').click();
+    };
+
+    await lookAt(`${BASE}/gallery`);
+    await page.getByRole('heading', { name: 'Save pictures and videos' }).waitFor();
+    // The video gallery-dl would hand to yt-dlp isn't offered.
+    assert.equal(await page.getByRole('checkbox', { name: /full-/ }).count(), 3);
+    const folder = join(downloadDir, 'gallery-dl');
+    await page.locator('#batch-folder').fill(folder);
+    await page.getByRole('button', { name: 'Download all' }).click();
+    for (const [name, size] of [['full-one.jpg', '3K'], ['full-two.png', '4K'], ['full-three.webp', '5K']]) {
+      await rowFor(page, name).getByText('Complete', { exact: true }).waitFor({ timeout: 30_000 });
+      assert.equal(await sha256(join(folder, name)), expectedSha256(`${size}.gdl`));
+    }
+
+    await lookAt(`${BASE}/video?gdl=error`);
+    await page.getByText("gallery-dl couldn't read this page: Requested gallery could not be found").waitFor();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  });
+
   await step('a file that only looks like an archive is listed as such, and Unpack says why', async () => {
     await addThroughDialogs(page, `${BASE}/file/1M.fakezip?filename=notreally.zip`);
     await rowFor(page, 'notreally.zip').getByText("Complete, couldn't unpack").waitFor({ timeout: 20_000 });

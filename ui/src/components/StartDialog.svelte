@@ -6,6 +6,7 @@
     LOGIN_NEEDED,
     downloadedBefore,
     findChecksum,
+    galleryList,
     inspectUrl,
     pickFolder,
     suggestCategory,
@@ -64,6 +65,23 @@
   let nameEdited = false;
   let folderEdited = false;
   let categoryEdited = false;
+
+  let lookingForPictures = $state(false);
+  let picturesProblem = $state<string | null>(null);
+
+  /** Hands the page to gallery-dl; what it finds is offered as a page's pictures are. */
+  async function lookForPictures() {
+    lookingForPictures = true;
+    picturesProblem = null;
+    try {
+      await galleryList(url);
+      onclose();
+    } catch (error) {
+      picturesProblem = sayError(error);
+    } finally {
+      lookingForPictures = false;
+    }
+  }
 
   async function check() {
     checking = true;
@@ -206,9 +224,13 @@
     <p class="warning" role="alert">
       {t("This address is a web page, not a file. Saving it keeps the page's text only, not any video or file shown on it.")}
     </p>
-    <p>
+    <p class="page-actions">
       <button type="button" onclick={() => onstream(true)}>{t('Look for a video on this page')}</button>
+      <button type="button" id="start-gallery" disabled={lookingForPictures} onclick={lookForPictures}>
+        {lookingForPictures ? t('Looking…') : t('Look for pictures on this page')}
+      </button>
     </p>
+    {#if picturesProblem}<p class="error-text" role="alert">{picturesProblem}</p>{/if}
   {/if}
 
   <label class="field">

@@ -141,6 +141,8 @@ export interface Settings {
   afterRules: AfterRule[];
   /** Says so before a file downloaded before is downloaded again. */
   warnDownloadedBefore: boolean;
+  /** gallery-dl, when it isn't Tributary's own or on the PATH. */
+  galleryDlPath: string;
   closeToTray: boolean;
   startWithWindows: boolean;
   columns: ColumnSetting[];

@@ -26,7 +26,6 @@ pub const MISSING: &str = en!("yt-dlp is needed for this site");
 const PROGRAM: &str = "yt-dlp.exe";
 const TOOLS_FOLDER: &str = "tools";
 const RELEASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
-const DOWNLOAD_NAME: &str = "yt-dlp.download";
 
 /// Reading one page can take a while, because it works out the video's addresses.
 const TIME_LIMIT: Duration = Duration::from_secs(120);
@@ -116,7 +115,7 @@ fn referer_for(url: &Url, referer: Option<&str>) -> Option<Url> {
         .filter(|referer| referer.as_str() != url.as_str())
 }
 
-async fn read_limited(stream: Option<impl AsyncRead + Unpin>, limit: u64) -> Vec<u8> {
+pub(crate) async fn read_limited(stream: Option<impl AsyncRead + Unpin>, limit: u64) -> Vec<u8> {
     let mut data = Vec::new();
     if let Some(stream) = stream {
         let _ = stream.take(limit).read_to_end(&mut data).await;
@@ -221,21 +220,42 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
 /// Downloads the latest yt-dlp from its own releases, checks it against the checksum
 /// published beside it, and puts it in place. Doing this again updates it.
 pub async fn install_into(engine: &Engine, tools: &Path) -> Result<PathBuf, String> {
+    install_checked(
+        engine,
+        tools,
+        &format!("{RELEASE}/SHA2-256SUMS"),
+        &format!("{RELEASE}/{PROGRAM}"),
+        PROGRAM,
+    )
+    .await
+}
+
+/// Downloads a program into `tools`, checks it against the SHA-256 its release publishes
+/// at `sums`, and only then puts it in place as `program`, replacing any earlier copy. A
+/// file that doesn't match is thrown away.
+pub async fn install_checked(
+    engine: &Engine,
+    tools: &Path,
+    sums: &str,
+    address: &str,
+    program: &str,
+) -> Result<PathBuf, String> {
     std::fs::create_dir_all(tools).map_err(|error| text!("couldn't make the folder: {error}"))?;
 
     let sums = engine
-        .fetch_text(&format!("{RELEASE}/SHA2-256SUMS"), &[], None)
+        .fetch_text(sums, &[], None)
         .await
         .map_err(|error| text!("couldn't read the published checksums: {error}"))?;
-    let wanted = checksum_for(&sums, PROGRAM)
-        .ok_or(en!("the release doesn't list a checksum for yt-dlp"))?;
+    let wanted = checksum_for(&sums, program)
+        .ok_or_else(|| text!("the release doesn't list a checksum for {program}"))?;
 
-    let _ = std::fs::remove_file(tools.join(DOWNLOAD_NAME));
+    let download_name = format!("{program}.download");
+    let _ = std::fs::remove_file(tools.join(&download_name));
     let id = engine
         .add(NewDownload {
-            url: format!("{RELEASE}/{PROGRAM}"),
+            url: address.to_owned(),
             dest_dir: tools.to_path_buf(),
-            file_name: Some(DOWNLOAD_NAME.to_owned()),
+            file_name: Some(download_name),
             ..NewDownload::default()
         })
         .map_err(|error| error.to_string())?;
@@ -266,7 +286,7 @@ pub async fn install_into(engine: &Engine, tools: &Path) -> Result<PathBuf, Stri
         .into());
     }
 
-    let target = tools.join(PROGRAM);
+    let target = tools.join(program);
     std::fs::rename(&downloaded, &target)
         .map_err(|error| text!("couldn't put it in place (is it running?): {error}"))?;
     Ok(target)

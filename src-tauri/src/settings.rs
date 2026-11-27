@@ -155,6 +155,8 @@ pub struct Settings {
     pub after_rules: Vec<crate::rules_after::Rule>,
     /// Says so before a file that's been downloaded before is downloaded again.
     pub warn_downloaded_before: bool,
+    /// gallery-dl, when it isn't Tributary's own or on the PATH.
+    pub gallery_dl_path: String,
 }
 
 fn default_capture_types() -> Vec<String> {
@@ -226,6 +228,7 @@ impl Default for Settings {
             unpack_nested: true,
             after_rules: Vec::new(),
             warn_downloaded_before: true,
+            gallery_dl_path: String::new(),
         }
     }
 }

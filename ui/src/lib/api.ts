@@ -254,3 +254,8 @@ export const onConvertFinished = (
 
 /** Plays a download, or a torrent's video, as it comes. Returns the address the player got. */
 export const previewDownload = (id: number) => invoke<string>('preview_download', { id });
+
+// gallery-dl
+/** Finds a gallery's pictures through gallery-dl; they're then offered as a page's are. */
+export const galleryList = (url: string) => invoke<number>('gallery_list', { url });
+export const installGalleryDl = () => invoke<string>('install_gallery_dl');

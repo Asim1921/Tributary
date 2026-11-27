@@ -21,6 +21,7 @@
     archivePasswords,
     setArchivePasswords,
     forgetHistory,
+    installGalleryDl,
   } from '../lib/api';
   import { columnById, resolveColumns } from '../lib/columns';
   import { moveItem, resolveToolbar, TOOLBAR_BUTTONS } from '../lib/toolbar';
@@ -213,6 +214,27 @@
     } finally {
       installingYtdlp = false;
     }
+  }
+
+  let installingGalleryDl = $state(false);
+  let galleryDlMessage = $state<string | null>(null);
+
+  async function installGallery() {
+    installingGalleryDl = true;
+    galleryDlMessage = null;
+    try {
+      await installGalleryDl();
+      galleryDlMessage = t('gallery-dl is installed and up to date.');
+    } catch (error) {
+      galleryDlMessage = sayError(error);
+    } finally {
+      installingGalleryDl = false;
+    }
+  }
+
+  async function browseGalleryDl() {
+    const chosen = await pickFile(t('Program'), ['exe']);
+    if (chosen) draft.galleryDlPath = chosen;
   }
 
   async function browseYtdlp() {
@@ -507,6 +529,25 @@
       </div>
       <p class="note">
         {t("yt-dlp finds the video on sites like YouTube, where it's fed to the player by script. It is only used for the video panel and Add URL on such pages, and never sees your cookies.")}
+      </p>
+      <div class="block">
+        <label class="field" for="options-gallery-dl">{t('gallery-dl program')}</label>
+        <div class="folder-row">
+          <input
+            id="options-gallery-dl"
+            type="text"
+            bind:value={draft.galleryDlPath}
+            placeholder={t('The copy Tributary installs, or one on your PATH')}
+          />
+          <button type="button" onclick={browseGalleryDl}>{t('Browse…')}</button>
+          <button type="button" disabled={installingGalleryDl} onclick={installGallery}>
+            {installingGalleryDl ? t('Installing…') : t('Install or update')}
+          </button>
+        </div>
+        {#if galleryDlMessage}<p class="note" role="status">{galleryDlMessage}</p>{/if}
+      </div>
+      <p class="note">
+        {t("gallery-dl finds each picture of a gallery at full size, on sites whose pages only show previews. It's used when you choose Look for pictures on this page, and never sees your cookies.")}
       </p>
       <p class="note">
         {t("Some videos keep their picture and sound apart. With ffmpeg they're joined into one file. Without it, they stay as two files. Protected and live videos can't be saved.")}

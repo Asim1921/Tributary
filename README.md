@@ -162,6 +162,15 @@ On a page full of photos or posts, such as a public profile, open the extension'
 - **Posts aren't opened one by one.** Pictures come at the size the page itself offers, which on some sites is a preview's size.
 - **Terms and ownership:** Instagram's and Facebook's terms forbid collecting from them automatically, and the pictures belong to the people who posted them. That's your decision to make, and the dialog says so too.
 
+## Galleries with gallery-dl
+
+Some sites show only small previews on a gallery's page, however far you scroll. For those, put the gallery's address in **Add URL** and choose **Look for pictures on this page**: [gallery-dl](https://codeberg.org/mikf/gallery-dl), a free open-source tool that knows hundreds of such sites, finds each picture and video at full size, and Tributary offers them as it offers a page's pictures, saved through the **Page media** queue.
+
+- **Options > Video > gallery-dl program** can install or update it, from its own releases on Codeberg, checked against the SHA-256 published beside it. One already on your PATH is used as it is.
+- It runs with its own settings files ignored, never sees your cookies or logins, and only finds what anyone can. Downloads are asked for with the gallery's page as their Referer, as the site's own pages ask.
+- At most 500 files are taken from one gallery. A video gallery-dl would hand to yt-dlp is left out; use **Look for a video on this page** for those.
+- The sites' terms may forbid saving their pictures, and the pictures belong to the people who posted them. That's your decision to make.
+
 ## Site grabber
 
 **Grabber** on the toolbar explores a website for pages and files. Choose what to get, and it reads the site one page at a time, always following its `robots.txt`.

@@ -9,6 +9,7 @@ mod commands;
 mod convert;
 mod data;
 mod finishing;
+mod gallerydl;
 mod history;
 mod notices;
 mod phone;
@@ -738,6 +739,8 @@ pub fn run() {
             rules_after::rule_log,
             convert::convert_start,
             preview::preview_download,
+            gallerydl::gallery_list,
+            gallerydl::install_gallery_dl,
             convert::convert_stop,
             history::downloaded_before,
             history::forget_history,
