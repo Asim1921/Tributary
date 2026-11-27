@@ -58,7 +58,8 @@ New features have to work on all three systems. Windows-only calls stay behind a
 ### M23: Remote control and an API
 - Turn the M16 phone page (`phone.rs`, hyper server, pairing code) into a **full remote page**: the list with progress, add, stop, resume, delete, queues and speed limit. It stays limited to the home network, paired with a code, and rate-limited as today.
 - An **aria2-compatible JSON-RPC** (`aria2.addUri`, `tellActive`, `pause`, `unpause`, `remove`, `getGlobalStat`, and `system.multicall`) with a secret token, off by default. Existing tools (AriaNg, browser add-ons made for aria2, scripts, Sonarr/Radarr-style setups) then work with Tributary unchanged.
-- Where it fits: `phone.rs` is split into `remote/server.rs`, `remote/page.rs` and `remote/rpc.rs`, and the RPC calls the same commands as `commands.rs`.
+- Where it fits: shared actions in `remote.rs`, the phone page in `phone.rs`, the API in `rpc.rs`.
+- Done 2026-11-27 (27fa9eb), with RAR unpacking moved into a helper process after UnRAR was found to crash.
 
 ### M24: Linux and macOS
 Move each Windows-only part behind `platform/` and write the other two versions:
