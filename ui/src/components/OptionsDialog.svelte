@@ -22,6 +22,10 @@
     setArchivePasswords,
     forgetHistory,
     installGalleryDl,
+    newRpcSecret,
+    rpcStatus,
+    setRpc,
+    type RpcStatus,
   } from '../lib/api';
   import { columnById, resolveColumns } from '../lib/columns';
   import { moveItem, resolveToolbar, TOOLBAR_BUTTONS } from '../lib/toolbar';
@@ -275,6 +279,28 @@
   }
 
   let historyForgotten = $state(false);
+
+  let rpc = $state<RpcStatus | null>(null);
+  let rpcBusy = $state(false);
+  let rpcPort = $state(6800);
+  rpcStatus()
+    .then((found) => {
+      rpc = found;
+      rpcPort = found.port;
+    })
+    .catch(() => {});
+
+  /** Turns the API on or off at once, rather than on Save, as the phone switch does. */
+  async function changeRpc(work: () => Promise<RpcStatus>) {
+    rpcBusy = true;
+    try {
+      rpc = await work();
+    } catch (error) {
+      if (rpc) rpc = { ...rpc, problem: sayError(error) };
+    } finally {
+      rpcBusy = false;
+    }
+  }
 
   /** The saved archive passwords, one per line, as loaded and as edited. */
   let passwordsLoaded = '';
@@ -706,6 +732,50 @@
           {t('New pairing code')}
         </button>
       {/if}
+
+      <h3 class="section">{t('Other programs')}</h3>
+      <label class="check">
+        <input
+          id="options-rpc"
+          type="checkbox"
+          checked={rpc?.running ?? false}
+          disabled={rpcBusy}
+          onchange={(event) => {
+            const on = event.currentTarget.checked;
+            void changeRpc(() => setRpc(on, rpcPort, rpc?.homeNetwork ?? false));
+          }}
+        />
+        {t('Let other programs control Tributary as they would aria2 (JSON-RPC)')}
+      </label>
+      <p class="note">
+        {t('Programs made for aria2, such as AriaNg and browser add-ons, can then add, stop and watch downloads. Each needs the secret below. Downloads they add start straight away.')}
+      </p>
+      <div class="rpc-row">
+        <label class="field">
+          {t('Port')}
+          <input id="options-rpc-port" type="number" min="1" max="65535" bind:value={rpcPort} disabled={rpcBusy} />
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={rpc?.homeNetwork ?? false}
+            disabled={rpcBusy}
+            onchange={(event) => {
+              const home = event.currentTarget.checked;
+              void changeRpc(() => setRpc(rpc?.running ?? false, rpcPort, home));
+            }}
+          />
+          {t('Also from other devices on the home network')}
+        </label>
+      </div>
+      {#if rpc?.problem}<p class="error-text" role="alert">{sayError(rpc.problem)}</p>{/if}
+      {#if rpc?.running}
+        <p class="note">{t('Address')}: <span class="selectable" id="options-rpc-address">{rpc.address}</span></p>
+        <p class="note">{t('Secret')}: <span class="selectable" id="options-rpc-secret">{rpc.secret}</span></p>
+        <button type="button" disabled={rpcBusy} onclick={() => void changeRpc(newRpcSecret)}>
+          {t('New secret')}
+        </button>
+      {/if}
     {:else if tab === 'security'}
       <label class="check">
         <input type="checkbox" bind:checked={draft.markDownloads} />
@@ -1027,5 +1097,22 @@
 
   .moves button {
     padding: 0 8px;
+  }
+
+  .section {
+    margin: 20px 0 6px;
+    font-size: 14px;
+  }
+
+  .rpc-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 8px;
+  }
+
+  .rpc-row .field {
+    width: 110px;
   }
 </style>

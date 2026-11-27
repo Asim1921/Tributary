@@ -317,7 +317,12 @@ fn arguments(
 /// ffmpeg, with no console window flashing up. Windows' own flag lives here, so other
 /// systems have one place to change.
 pub fn ffmpeg_command(ffmpeg: &Path) -> Command {
-    let mut command = Command::new(ffmpeg);
+    quiet_command(ffmpeg)
+}
+
+/// Any program, with no console window flashing up.
+pub fn quiet_command(program: &Path) -> Command {
+    let mut command = Command::new(program);
     command.creation_flags(CREATE_NO_WINDOW);
     command
 }

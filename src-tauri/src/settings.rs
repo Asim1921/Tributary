@@ -157,6 +157,13 @@ pub struct Settings {
     pub warn_downloaded_before: bool,
     /// gallery-dl, when it isn't Tributary's own or on the PATH.
     pub gallery_dl_path: String,
+    /// Lets other programs control Tributary as they would aria2.
+    pub rpc_enabled: bool,
+    pub rpc_port: u16,
+    /// What a program must send as `token:…` with every call.
+    pub rpc_secret: String,
+    /// Answers the home network too, not just this computer.
+    pub rpc_home_network: bool,
 }
 
 fn default_capture_types() -> Vec<String> {
@@ -229,6 +236,10 @@ impl Default for Settings {
             after_rules: Vec::new(),
             warn_downloaded_before: true,
             gallery_dl_path: String::new(),
+            rpc_enabled: false,
+            rpc_port: 6800,
+            rpc_secret: String::new(),
+            rpc_home_network: false,
         }
     }
 }

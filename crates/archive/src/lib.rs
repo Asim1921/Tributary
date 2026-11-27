@@ -582,9 +582,17 @@ fn sevenz_error(error: sevenz_rust2::Error, password: Option<&str>) -> Error {
 // ---------------------------------------------------------------------------------------
 // RAR
 
+/// UnRAR keeps some of its state in globals, so two archives read at once in one process
+/// can trip over each other. Every RAR archive is read under this lock.
+static UNRAR: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn unpack_rar(first: &Path, password: Option<&str>, out: &mut Writer) -> Result<(), Error> {
     use unrar::Archive;
     use unrar::error::{Code, When};
+
+    let _one_at_a_time = UNRAR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     if names::split_piece_stem(&first.to_string_lossy().to_ascii_lowercase()).is_some() {
         return Err(Error::Unsupported(text_name(first)));

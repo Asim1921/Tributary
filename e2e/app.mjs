@@ -984,9 +984,87 @@ try {
     if (await page.getByRole('heading', { name: 'Download complete' }).count()) {
       await page.getByRole('button', { name: 'Close' }).click();
     }
-    const listed = await (await fetch(`${origin}/list`, { headers: { 'x-tributary-token': code } })).json();
+    // Spaced out as a phone's page would be: its server allows 20 requests a second in all.
+    const list = async () => {
+      await sleep(60);
+      return (await fetch(`${origin}/list`, { headers: { 'x-tributary-token': code } })).json();
+    };
+    const listed = (await list()).items;
     assert.ok(listed.some((item) => item.name === '1M.phone' && item.state === 'complete'));
-    assert.ok(listed.every((item) => Object.keys(item).sort().join() === 'name,percent,state'), 'the list says more than it should');
+    // Never an address or a folder.
+    assert.ok(
+      listed.every((item) => Object.keys(item).sort().join() === 'id,name,percent,size,speed,state'),
+      'the list says more than it should',
+    );
+    const act = async (path, body) => {
+      await sleep(60);
+      return fetch(`${origin}${path}`, {
+        method: 'POST',
+        headers: { 'x-tributary-token': code, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    };
+    // At most a few times a second: the phone's server allows 20 requests a second in all.
+    const until = async (check, what) => {
+      for (let tries = 0; tries < 120; tries += 1) {
+        if (await check()) return;
+        await sleep(250);
+      }
+      throw new Error(`never ${what}`);
+    };
+
+    // Started at once, with no question on the computer.
+    assert.equal((await send({ url: `${BASE}/file/2M.phonenow`, now: true })).status, 201);
+    await rowFor(page, '2M.phonenow').getByText('Complete', { exact: true }).waitFor();
+    assert.equal(await sha256(join(downloadDir, '2M.phonenow')), expectedSha256('2M.phonenow'));
+    assert.equal(await page.getByRole('heading', { name: 'Download file' }).count(), 0);
+    // With the finish message on, as in a full run, it's closed so the window can be used.
+    try {
+      await page.getByRole('heading', { name: 'Download complete' }).waitFor({ timeout: 3000 });
+      await page.getByRole('button', { name: 'Close' }).click();
+    } catch {
+      // Not shown.
+    }
+
+    // A slow one is stopped, carried on and taken off the list from the phone.
+    await send({ url: `${BASE}/file/8M.phoneslow?rate=256K`, now: true });
+    const slowState = async () => (await list()).items.find((item) => item.name === '8M.phoneslow');
+    await until(async () => (await slowState())?.state === 'downloading', 'downloading');
+    const slow = await slowState();
+    assert.equal((await act('/pause', { id: slow.id })).status, 200);
+    await until(async () => (await slowState()).state === 'stopped', 'stopped');
+    assert.equal((await act('/resume', { id: slow.id })).status, 200);
+    await until(async () => (await slowState()).state === 'downloading', 'carried on');
+
+    // Stopped again and put in the main queue, it runs when the phone starts the queue, and
+    // stops when the phone stops it.
+    assert.equal((await act('/pause', { id: slow.id })).status, 200);
+    await until(async () => (await slowState()).state === 'stopped', 'stopped again');
+    const main = (await list()).queues.find((queue) => queue.name === 'Main queue');
+    await page.evaluate(
+      ({ id, queueId }) => window.__TAURI_INTERNALS__.invoke('set_download_queue', { id, queueId }),
+      { id: slow.id, queueId: main.id },
+    );
+    assert.equal((await act('/queue', { id: main.id, start: true })).status, 200);
+    await until(async () => (await slowState()).state === 'downloading', 'started by its queue');
+    assert.equal((await act('/queue', { id: main.id, start: false })).status, 200);
+    await until(async () => (await slowState()).state !== 'downloading', 'stopped with its queue');
+
+    assert.equal((await act('/remove', { id: slow.id })).status, 200);
+    await until(async () => (await slowState()) === undefined, 'taken off the list');
+    await rowFor(page, '8M.phoneslow').waitFor({ state: 'detached' });
+    assert.equal((await act('/pause', { id: 999999 })).status, 400);
+
+    // The speed limit, which the window then shows too.
+    assert.equal((await act('/speed', { kb: 300 })).status, 200);
+    assert.equal((await list()).speedLimit, 300 * 1024);
+    await page.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('tab', { name: 'Connection' }).click();
+    assert.equal(await page.getByLabel('Speed limit (KB per second, all downloads together)').inputValue(), '300');
+    assert.ok(await page.getByLabel('Limit download speed').isChecked());
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal((await act('/speed', { kb: null })).status, 200);
+    assert.equal((await list()).speedLimit, null);
 
     // Turned off, nothing listens.
     await page.getByRole('button', { name: 'Options' }).click();
@@ -994,6 +1072,96 @@ try {
     await page.getByLabel('Let my phone send links over the home network').uncheck();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await assert.rejects(fetch(`${origin}/`));
+  });
+
+  await step('programs made for aria2 can add, watch and control downloads through its API', async () => {
+    await page.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('tab', { name: 'Phone' }).click();
+    await page.locator('#options-rpc-port').fill('6899');
+    await page.locator('#options-rpc').check();
+    await page.locator('#options-rpc-secret').waitFor();
+    const secret = (await page.locator('#options-rpc-secret').textContent()).trim();
+    const address = (await page.locator('#options-rpc-address').textContent()).trim();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(address, 'http://127.0.0.1:6899/jsonrpc');
+    assert.equal(secret.length, 64);
+
+    let calls = 0;
+    const post = async (body) =>
+      (await fetch(address, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    const rpc = (method, ...params) =>
+      post({ jsonrpc: '2.0', id: (calls += 1), method, params: [`token:${secret}`, ...params] });
+    const until = async (check, what) => {
+      for (let tries = 0; tries < 150; tries += 1) {
+        if (await check()) return;
+        await sleep(100);
+      }
+      throw new Error(`never ${what}`);
+    };
+
+    // Nothing without the secret; a page's script may ask, as AriaNg in a browser does.
+    const refused = await post({ jsonrpc: '2.0', id: 1, method: 'aria2.getGlobalStat', params: ['token:wrong'] });
+    assert.equal(refused.error.message, 'Unauthorized');
+    const preflight = await fetch(address, { method: 'OPTIONS' });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.equal((await rpc('aria2.getVersion')).result.version, '1.37.0');
+
+    // Added into a folder and under a name of its choosing, and started at once.
+    const folder = join(downloadDir, 'from-aria2');
+    const { result: gid } = await rpc('aria2.addUri', [`${BASE}/file/3M.rpc`], { dir: folder, out: 'via-rpc.bin' });
+    assert.match(gid, /^[0-9a-f]{16}$/);
+    await rowFor(page, 'via-rpc.bin').getByText('Complete', { exact: true }).waitFor();
+    assert.equal(await sha256(join(folder, 'via-rpc.bin')), expectedSha256('3M.rpc'));
+    const done = (await rpc('aria2.tellStatus', gid, ['status', 'totalLength', 'completedLength', 'files'])).result;
+    assert.equal(done.status, 'complete');
+    assert.equal(done.totalLength, String(3 * 1024 * 1024));
+    assert.equal(done.completedLength, done.totalLength);
+    assert.equal(done.files[0].path, join(folder, 'via-rpc.bin'));
+    assert.ok((await rpc('aria2.tellStopped', 0, 100, ['gid'])).result.some((item) => item.gid === gid));
+
+    // A slow one is paused, carried on, counted and removed.
+    const { result: slow } = await rpc('aria2.addUri', [`${BASE}/file/8M.rpcslow?rate=256K`], {});
+    const statusOf = async () => (await rpc('aria2.tellStatus', slow, ['status'])).result?.status;
+    await until(async () => (await statusOf()) === 'active', 'active');
+    assert.ok(Number((await rpc('aria2.getGlobalStat')).result.numActive) >= 1);
+    assert.ok((await rpc('aria2.tellActive', ['gid'])).result.some((item) => item.gid === slow));
+    assert.equal((await rpc('aria2.pause', slow)).result, slow);
+    await until(async () => (await statusOf()) === 'paused', 'paused');
+    assert.equal((await rpc('aria2.unpause', slow)).result, slow);
+    await until(async () => (await statusOf()) === 'active', 'active again');
+    assert.equal((await rpc('aria2.remove', slow)).result, slow);
+    await until(async () => (await rpc('aria2.tellStatus', slow)).error?.code === 1, 'removed');
+    await rowFor(page, '8M.rpcslow').waitFor({ state: 'detached' });
+
+    // The speed limit as aria2's global option.
+    await rpc('aria2.changeGlobalOption', { 'max-overall-download-limit': '2M' });
+    assert.equal((await rpc('aria2.getGlobalOption')).result['max-overall-download-limit'], String(2 * 1024 * 1024));
+    await rpc('aria2.changeGlobalOption', { 'max-overall-download-limit': '0' });
+    assert.equal((await rpc('aria2.getGlobalOption')).result['max-overall-download-limit'], '0');
+
+    // A finished one leaves the list, and its file stays.
+    assert.equal((await rpc('aria2.removeDownloadResult', gid)).result, 'OK');
+    await rowFor(page, 'via-rpc.bin').waitFor({ state: 'detached' });
+    assert.ok(existsSync(join(folder, 'via-rpc.bin')));
+
+    // Several calls at once.
+    const token = `token:${secret}`;
+    const many = await post({
+      jsonrpc: '2.0',
+      id: 'm',
+      method: 'system.multicall',
+      params: [[{ methodName: 'aria2.getVersion', params: [token] }, { methodName: 'aria2.getGlobalStat', params: [token] }]],
+    });
+    assert.equal(many.result.length, 2);
+    assert.equal(many.result[0][0].version, '1.37.0');
+
+    // Turned off, nothing listens.
+    await page.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('tab', { name: 'Phone' }).click();
+    await page.locator('#options-rpc').uncheck();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await assert.rejects(fetch(address, { method: 'OPTIONS' }));
   });
 
   await step('a torrent downloads only the files chosen, into a folder of its own', async () => {

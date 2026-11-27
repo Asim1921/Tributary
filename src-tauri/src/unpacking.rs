@@ -563,7 +563,7 @@ fn unpack_with_nested(
         ..archive::Options::default()
     };
 
-    let unpacked = match archive::unpack(first, &dest, &options, stop) {
+    let unpacked = match crate::rar_helper::unpack(first, &dest, &options, stop) {
         Ok(unpacked) => unpacked,
         Err(error) => {
             if made_folder {

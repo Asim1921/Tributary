@@ -1491,6 +1491,10 @@ pub async fn save_settings(
         settings.phone_enabled = current.phone_enabled;
         settings.phone_token = current.phone_token;
         settings.phone_port = current.phone_port;
+        settings.rpc_enabled = current.rpc_enabled;
+        settings.rpc_port = current.rpc_port;
+        settings.rpc_secret = current.rpc_secret;
+        settings.rpc_home_network = current.rpc_home_network;
     }
 
     let autolaunch = app.autolaunch();

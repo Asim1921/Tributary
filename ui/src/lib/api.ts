@@ -259,3 +259,20 @@ export const previewDownload = (id: number) => invoke<string>('preview_download'
 /** Finds a gallery's pictures through gallery-dl; they're then offered as a page's are. */
 export const galleryList = (url: string) => invoke<number>('gallery_list', { url });
 export const installGalleryDl = () => invoke<string>('install_gallery_dl');
+
+// The aria2-compatible API
+export interface RpcStatus {
+  running: boolean;
+  address: string | null;
+  secret: string;
+  port: number;
+  homeNetwork: boolean;
+  problem: string | null;
+}
+export const rpcStatus = () => invoke<RpcStatus>('rpc_status');
+export const setRpc = (on: boolean, port: number, homeNetwork: boolean) =>
+  invoke<RpcStatus>('set_rpc', { on, port, homeNetwork });
+export const newRpcSecret = () => invoke<RpcStatus>('new_rpc_secret');
+/** Settings changed from outside the window, such as the speed limit from a phone. */
+export const onSettingsChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen('settings-changed', () => handler());

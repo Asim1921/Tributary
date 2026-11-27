@@ -6,28 +6,48 @@
 <meta name="color-scheme" content="light dark">
 <title>Tributary</title>
 <style>
-  :root { --accent: #2a9d8f; --line: #8884; }
+  :root { --accent: #2a9d8f; --line: #8884; --soft: #8882; }
   body { margin: 0; padding: 20px 16px 40px; font: 16px/1.45 system-ui, sans-serif; max-width: 34rem; margin-inline: auto; }
   h1 { font-size: 1.3rem; margin: 0 0 4px; }
-  p { margin: 0 0 14px; opacity: 0.8; }
-  form { display: flex; gap: 8px; margin-bottom: 8px; }
-  input { flex: 1; min-width: 0; padding: 12px; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
-  button { padding: 12px 16px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; }
-  #said { min-height: 1.5em; margin-bottom: 18px; }
+  h2 { font-size: 1rem; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; opacity: 0.8; }
+  form, .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  input[type='url'], input[type='number'] { flex: 1; min-width: 0; padding: 12px; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
+  label.check { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  button { padding: 10px 14px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; }
+  button.quiet { color: inherit; background: var(--soft); font-weight: 500; }
+  #said { min-height: 1.5em; margin-bottom: 8px; }
   ul { margin: 0; padding: 0; list-style: none; }
-  li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-  li span:first-child { overflow-wrap: anywhere; }
-  li span:last-child { white-space: nowrap; opacity: 0.75; }
+  li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .top { display: flex; justify-content: space-between; gap: 12px; }
+  .name { overflow-wrap: anywhere; }
+  .state { white-space: nowrap; opacity: 0.75; }
+  .bar { height: 4px; margin: 6px 0; background: var(--soft); border-radius: 2px; overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--accent); }
+  .actions { display: flex; gap: 8px; margin-top: 4px; }
+  .actions button { padding: 6px 12px; font-size: 0.9rem; }
 </style>
 </head>
 <body>
-<h1 data-say>Send to Tributary</h1>
+<h1 data-say>Tributary</h1>
 <p data-say>Paste a link, and Tributary on your computer asks what to do with it.</p>
 <form id="send">
   <input id="link" type="url" inputmode="url" placeholder="https://" required autocomplete="off">
   <button data-say>Send</button>
 </form>
+<label class="check"><input id="now" type="checkbox"> <span data-say>Start it now, without asking on the computer</span></label>
 <div id="said" role="status"></div>
+
+<h2 data-say>Speed limit</h2>
+<form id="speed">
+  <input id="kb" type="number" min="1" inputmode="numeric" placeholder="KB/s" aria-label="KB/s">
+  <button data-say>Set</button>
+  <button type="button" id="unlimited" class="quiet" data-say>No limit</button>
+</form>
+
+<h2 data-say>Queues</h2>
+<ul id="queues"></ul>
+
 <ul id="list"></ul>
 <script>
   // Tributary sends its words in each language it speaks; the page uses the phone's own.
@@ -51,22 +71,58 @@
   }
   const code = localStorage.getItem('tributary-code') || '';
   const said = document.getElementById('said');
-  const ask = (path, options = {}) =>
-    fetch(path, { ...options, headers: { 'x-tributary-token': code, 'content-type': 'application/json' } });
+  const ask = (path, body) =>
+    fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'x-tributary-token': code, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  /** Sends an action, then shows the list as it is now. */
+  async function act(path, body) {
+    try {
+      const answer = await ask(path, body);
+      if (!answer.ok) said.textContent = say((await answer.json()).error);
+    } catch {
+      said.textContent = say("Couldn't reach Tributary. Is your phone on the same network?");
+    }
+    refresh();
+  }
+  const button = (text, onclick, quiet) => {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.textContent = say(text);
+    if (quiet) element.className = 'quiet';
+    element.addEventListener('click', onclick);
+    return element;
+  };
+  const speed = (bytes) =>
+    bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB/s` : `${Math.round(bytes / 1024)} KB/s`;
 
   document.getElementById('send').addEventListener('submit', async (event) => {
     event.preventDefault();
     const link = document.getElementById('link');
+    const now = document.getElementById('now').checked;
     said.textContent = say('Sending…');
     try {
-      const answer = await ask('/add', { method: 'POST', body: JSON.stringify({ url: link.value }) });
+      const answer = await ask('/add', { url: link.value, now });
       const body = await answer.json();
-      said.textContent = answer.ok ? say('Sent. Tributary is asking about it on your computer.') : say(body.error);
+      said.textContent = !answer.ok
+        ? say(body.error)
+        : now
+          ? say("Added. It's downloading on your computer.")
+          : say('Sent. Tributary is asking about it on your computer.');
       if (answer.ok) link.value = '';
     } catch {
       said.textContent = say("Couldn't reach Tributary. Is your phone on the same network?");
     }
+    refresh();
   });
+  document.getElementById('speed').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const kb = Number.parseInt(document.getElementById('kb').value, 10);
+    if (kb > 0) act('/speed', { kb });
+  });
+  document.getElementById('unlimited').addEventListener('click', () => act('/speed', { kb: null }));
 
   async function refresh() {
     try {
@@ -75,24 +131,70 @@
         said.textContent = say('Scan the code in Tributary’s Options, under Phone, to pair this phone.');
         return;
       }
-      const items = await answer.json();
-      const list = document.getElementById('list');
-      list.replaceChildren(
+      const { items, queues, speedLimit } = await answer.json();
+      const kb = document.getElementById('kb');
+      if (document.activeElement !== kb) kb.value = speedLimit ? Math.round(speedLimit / 1024) : '';
+      kb.placeholder = speedLimit ? 'KB/s' : say('No limit');
+
+      document.getElementById('queues').replaceChildren(
+        ...queues.map((queue) => {
+          const row = document.createElement('li');
+          const top = document.createElement('div');
+          top.className = 'top';
+          const name = document.createElement('span');
+          name.className = 'name';
+          name.textContent = say(queue.name);
+          top.append(
+            name,
+            queue.active
+              ? button('Stop', () => act('/queue', { id: queue.id, start: false }), true)
+              : button('Start', () => act('/queue', { id: queue.id, start: true }), true),
+          );
+          row.append(top);
+          return row;
+        }),
+      );
+
+      document.getElementById('list').replaceChildren(
         ...items.map((item) => {
           const row = document.createElement('li');
+          row.dataset.id = item.id;
+          const top = document.createElement('div');
+          top.className = 'top';
           const name = document.createElement('span');
-          const state = document.createElement('span');
+          name.className = 'name';
           name.textContent = say(item.name);
+          const state = document.createElement('span');
+          state.className = 'state';
           state.textContent =
-            item.state === 'downloading' && item.percent != null ? `${item.percent}%` : say(item.state);
-          row.append(name, state);
+            item.state === 'downloading' && item.percent != null
+              ? `${item.percent}% · ${speed(item.speed)}`
+              : say(item.state);
+          top.append(name, state);
+          row.append(top);
+          if (item.percent != null && item.state !== 'complete') {
+            const bar = document.createElement('div');
+            bar.className = 'bar';
+            const fill = document.createElement('span');
+            fill.style.width = `${item.percent}%`;
+            bar.append(fill);
+            row.append(bar);
+          }
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+          if (item.state === 'downloading') actions.append(button('Stop', () => act('/pause', { id: item.id })));
+          if (item.state === 'stopped' || item.state === 'failed' || item.state === 'waiting') {
+            actions.append(button('Resume', () => act('/resume', { id: item.id })));
+          }
+          actions.append(button('Remove from the list', () => act('/remove', { id: item.id }), true));
+          row.append(actions);
           return row;
         }),
       );
     } catch {}
   }
   refresh();
-  setInterval(refresh, 3000);
+  setInterval(refresh, 2000);
 </script>
 </body>
 </html>

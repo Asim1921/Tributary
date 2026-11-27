@@ -1,4 +1,4 @@
-//! Sending links from a phone to Tributary over the home network. Off until turned on.
+//! Controlling Tributary from a phone over the home network. Off until turned on.
 //!
 //! A small page on the PC, reached by a QR code holding the PC's address on the home
 //! network and a pairing code, lets a phone add a link, which the PC then asks about just
@@ -20,7 +20,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Manager, State as Managed};
 use tokio::net::TcpListener;
@@ -50,8 +50,22 @@ const PAGE: &str = include_str!("phone.html");
 
 /// What the phone page says, in English. The page is sent with these in every language, and
 /// says them in the phone's own.
-const PAGE_TEXT: [&str; 16] = [
-    en!("Send to Tributary"),
+const PAGE_TEXT: [&str; 30] = [
+    en!("Tributary"),
+    en!("Start it now, without asking on the computer"),
+    en!("Stop"),
+    en!("Resume"),
+    en!("Remove from the list"),
+    en!("Queues"),
+    en!("Start"),
+    en!("Speed limit"),
+    en!("No limit"),
+    en!("KB/s"),
+    en!("Set"),
+    en!("waiting"),
+    en!("Added. It's downloading on your computer."),
+    en!("Main queue"),
+    en!("Page media"),
     en!("Paste a link, and Tributary on your computer asks what to do with it."),
     en!("Send"),
     en!("Sending…"),
@@ -115,7 +129,7 @@ pub fn new_token() -> String {
 }
 
 /// Compares in the same time whatever the answer, so timing gives nothing away.
-fn same(given: &str, token: &str) -> bool {
+pub fn same(given: &str, token: &str) -> bool {
     given.len() == token.len()
         && given
             .bytes()
@@ -214,17 +228,16 @@ fn json_reply(status: StatusCode, value: serde_json::Value) -> Response<Full<Byt
     reply(status, "application/json", value.to_string())
 }
 
-#[derive(Deserialize)]
-struct AddBody {
-    url: String,
-}
-
-/// A download as the phone sees it: its name and how far it's got.
+/// A download as the phone sees it: its name, how far it's got and how fast, and the
+/// number it's acted on by. Never its address or where it's saved.
 #[derive(Serialize)]
 struct Listed {
+    id: i64,
     name: String,
     state: &'static str,
     percent: Option<u8>,
+    size: Option<u64>,
+    speed: u64,
 }
 
 async fn handle(
@@ -257,7 +270,42 @@ async fn handle(
     }
 
     match (method, path.as_str()) {
-        (Method::POST, "/add") => {
+        (Method::GET, "/list") => {
+            let items: Vec<Listed> = crate::remote::items(&app)
+                .into_iter()
+                .take(MAX_LISTED)
+                .map(|item| Listed {
+                    id: item.id,
+                    percent: item.percent(),
+                    size: item.size,
+                    speed: item.speed,
+                    name: item
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| en!("a new download").to_owned()),
+                    state: match item.state {
+                        State::Running => en!("downloading"),
+                        State::Paused if item.waiting => en!("waiting"),
+                        State::Paused => en!("stopped"),
+                        State::Completed => en!("complete"),
+                        State::Failed => en!("failed"),
+                    },
+                })
+                .collect();
+            let queues: Vec<serde_json::Value> = crate::remote::queues(&app)
+                .into_iter()
+                .map(|(id, name, active)| json!({ "id": id, "name": name, "active": active }))
+                .collect();
+            json_reply(
+                StatusCode::OK,
+                json!({
+                    "items": items,
+                    "queues": queues,
+                    "speedLimit": crate::remote::speed_limit(&app),
+                }),
+            )
+        }
+        (Method::POST, action) => {
             let body = match Limited::new(request.into_body(), MAX_BODY_BYTES)
                 .collect()
                 .await
@@ -270,58 +318,69 @@ async fn handle(
                     );
                 }
             };
-            let Ok(AddBody { url }) = serde_json::from_slice(&body) else {
+            let Ok(body) = serde_json::from_slice::<serde_json::Value>(&body) else {
                 return json_reply(
                     StatusCode::BAD_REQUEST,
                     json!({ "error": en!("send a link") }),
                 );
             };
-            let file = Captured {
-                url: url.trim().to_owned(),
-                ..Captured::default()
+            let id = body.get("id").and_then(serde_json::Value::as_i64);
+            let outcome = match (action, id) {
+                ("/add", _) => add(&app, &body),
+                ("/pause", Some(id)) => crate::remote::pause(&app, id)
+                    .await
+                    .map(|()| StatusCode::OK),
+                ("/resume", Some(id)) => crate::remote::resume(&app, id).map(|()| StatusCode::OK),
+                ("/remove", Some(id)) => crate::remote::remove(&app, id)
+                    .await
+                    .map(|()| StatusCode::OK),
+                ("/queue", Some(id)) => {
+                    let start = body
+                        .get("start")
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false);
+                    crate::remote::run_queue(&app, id, start)
+                        .await
+                        .map(|()| StatusCode::OK)
+                }
+                ("/speed", _) => {
+                    let kb = body.get("kb").and_then(serde_json::Value::as_u64);
+                    crate::remote::set_speed_limit(&app, kb.map(|kb| kb * 1024))
+                        .map(|()| StatusCode::OK)
+                }
+                _ => return json_reply(StatusCode::NOT_FOUND, json!({ "error": "not here" })),
             };
-            if !file.is_valid() {
-                return json_reply(
-                    StatusCode::BAD_REQUEST,
-                    json!({ "error": en!("that isn't a web or FTP address") }),
-                );
-            }
-            // Asked about on the PC, as a link from the browser is.
-            match capture::receive(&app, vec![file], false) {
-                Ok(()) => json_reply(StatusCode::ACCEPTED, json!({ "ok": true })),
+            match outcome {
+                Ok(status) => json_reply(status, json!({ "ok": true })),
                 Err(problem) => json_reply(StatusCode::BAD_REQUEST, json!({ "error": problem })),
             }
         }
-        (Method::GET, "/list") => {
-            let state = app.state::<AppState>();
-            let mut downloads = state.engine.list().unwrap_or_default();
-            downloads.sort_by_key(|download| std::cmp::Reverse(download.added_at));
-            let listed: Vec<Listed> = downloads
-                .iter()
-                // A video's separate sound is part of its video, not a download of its own.
-                .filter(|download| download.companion.is_none_or(|other| other > download.id))
-                .take(MAX_LISTED)
-                .map(|download| Listed {
-                    name: download
-                        .file_name
-                        .clone()
-                        .unwrap_or_else(|| en!("a new download").to_owned()),
-                    state: match download.state {
-                        State::Running => en!("downloading"),
-                        State::Paused => en!("stopped"),
-                        State::Completed => en!("complete"),
-                        State::Failed => en!("failed"),
-                    },
-                    percent: download
-                        .size
-                        .filter(|size| *size > 0)
-                        .map(|size| ((download.downloaded.min(size) * 100) / size) as u8),
-                })
-                .collect();
-            json_reply(StatusCode::OK, json!(listed))
-        }
         _ => json_reply(StatusCode::NOT_FOUND, json!({ "error": "not here" })),
     }
+}
+
+/// Adds a link from the phone: asked about on the computer, as a link from the browser
+/// is, or started at once when the phone says so.
+fn add(app: &AppHandle, body: &serde_json::Value) -> Result<StatusCode, String> {
+    let url = body
+        .get("url")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(en!("send a link"))?
+        .trim()
+        .to_owned();
+    let file = Captured {
+        url: url.clone(),
+        ..Captured::default()
+    };
+    if !file.is_valid() {
+        return Err(en!("that isn't a web or FTP address").to_owned());
+    }
+    if body.get("now").and_then(serde_json::Value::as_bool) == Some(true) {
+        crate::remote::add_now(app, &[url], None, None, false)?;
+        return Ok(StatusCode::CREATED);
+    }
+    capture::receive(app, vec![file], false)?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// Starts listening, if it isn't already. Returns where.

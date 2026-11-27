@@ -14,7 +14,10 @@ mod history;
 mod notices;
 mod phone;
 mod preview;
+mod rar_helper;
 mod refresh;
+mod remote;
+mod rpc;
 mod rules;
 mod rules_after;
 mod scanner;
@@ -483,6 +486,7 @@ fn forward_events(app: AppHandle, engine: &Engine) {
                     bytes_per_second,
                     segments,
                 }) => {
+                    app.state::<remote::Speeds>().set(id.0, bytes_per_second);
                     let _ = app.emit(
                         "download-progress",
                         ProgressPayload {
@@ -502,6 +506,9 @@ fn forward_events(app: AppHandle, engine: &Engine) {
                     );
                 }
                 Ok(Event::State { id, state }) => {
+                    if state != State::Running {
+                        app.state::<remote::Speeds>().clear(id.0);
+                    }
                     // Noted before the window hears it's finished, so the window waits for
                     // the answer rather than calling the file done.
                     if state == State::Completed {
@@ -568,6 +575,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine::open(&data_dir.join("downloads.db"), Config::default())?;
     // A bad saved proxy shouldn't stop the app opening. Options can correct it.
     let _ = apply_to_engine(&engine, &settings);
+    app.manage(remote::Speeds::default());
     forward_events(app.handle().clone(), &engine);
 
     let scheduler = engine.clone();
@@ -628,9 +636,11 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(updates::Pending::default()));
     app.manage(phone::Phone::default());
     app.manage(preview::Previews::default());
+    app.manage(rpc::Rpc::default());
     app.manage(torrents::Torrents::new(&data_dir));
     torrents::watch(app.handle().clone());
     phone::start_if_wanted(app.handle());
+    rpc::start_if_wanted(app.handle());
     updates::watch(app.handle().clone());
     capture::serve(app.handle().clone());
     video::finish_leftovers(app.handle());
@@ -673,6 +683,14 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
     handle_arguments(app.handle(), &arguments);
     Ok(())
+}
+
+/// What starts Tributary as its own RAR-unpacking helper, rather than as the app.
+pub const RAR_HELPER_ARGUMENT: &str = rar_helper::ARGUMENT;
+
+/// Runs as the RAR-unpacking helper. Returns the exit code.
+pub fn rar_helper() -> i32 {
+    rar_helper::serve()
 }
 
 pub fn run() {
@@ -740,6 +758,9 @@ pub fn run() {
             convert::convert_start,
             preview::preview_download,
             gallerydl::gallery_list,
+            rpc::rpc_status,
+            rpc::set_rpc,
+            rpc::new_rpc_secret,
             gallerydl::install_gallery_dl,
             convert::convert_stop,
             history::downloaded_before,

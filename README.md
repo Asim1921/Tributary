@@ -202,7 +202,22 @@ Tributary speaks English, Urdu, Arabic, Hindi and Spanish, and lays its window o
 
 ## From your phone
 
-Turn on **Options > Phone** and scan the QR code with your phone's camera. A small page opens where you can paste a link: Tributary asks about it on your computer, just as it does a link from your browser, and the page shows how downloads are getting on. Only a phone on your home network, with the pairing code from the QR code, can use it, and it can't reach your files or settings. **New pairing code** stops phones paired before from using it. Windows may ask whether Tributary can use the network the first time: allow private networks. It's off until you turn it on.
+Turn on **Options > Phone** and scan the QR code with your phone's camera. A page opens that works as a remote control for Tributary on your computer:
+
+- **Paste a link** and send it: Tributary asks about it on your computer, as it does a link from your browser. Tick **Start it now, without asking on the computer** to have it download straight away, into the default folder.
+- **Every download** is listed with how far it's got and how fast, and can be stopped, carried on, or taken off the list. Taking one off the list never deletes its file; that's only done on the computer.
+- **Queues** can be started and stopped, and a **speed limit** set or lifted for all downloads together.
+
+Only a phone on your home network, with the pairing code from the QR code, can use it, and it never sees your files, folders, addresses or settings. **New pairing code** stops phones paired before from using it. Windows may ask whether Tributary can use the network the first time: allow private networks. It's off until you turn it on.
+
+## Other programs (aria2's API)
+
+Programs made for [aria2](https://aria2.github.io/), such as [AriaNg](https://github.com/mayswind/AriaNg), browser add-ons that send downloads to aria2, and scripts, can control Tributary instead. Turn on **Options > Phone > Let other programs control Tributary as they would aria2 (JSON-RPC)**, then give the program the address shown (`http://127.0.0.1:6800/jsonrpc` unless you choose another port) and the secret, which aria2 programs call the "secret token" or `rpc-secret`.
+
+- Downloads a program adds start straight away, into the folder and under the name it gives, or the default folder. Several addresses for one download are used as mirrors.
+- It can add, pause, carry on and remove downloads, list them and their progress, and set the speed limit. Removing a finished download only takes it off the list.
+- Every call needs the secret, and only this computer can call, unless **Also from other devices on the home network** is ticked. **New secret** stops programs given the old one.
+- Updates over WebSocket aren't offered, so a program asks again instead, as AriaNg does over HTTP. Magnet links and torrent files can't be added through it yet.
 
 ## Updates
 

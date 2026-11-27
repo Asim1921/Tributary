@@ -159,6 +159,14 @@
       if (!dialog) dialog = { kind: 'torrent', url };
     });
     void api.onUpdateReady((ready) => (update = ready));
+    // Changed from outside the window, such as the speed limit from a phone: read again, so
+    // saving Options later doesn't put it back.
+    void api.onSettingsChanged(() => {
+      api
+        .getSettings()
+        .then((loaded) => (settings = loaded))
+        .catch(() => {});
+    });
     // Several links copied at once were collected: show them, unless something's open.
     void api.onCollectorOpen(() => {
       if (!dialog) dialog = { kind: 'collector' };
