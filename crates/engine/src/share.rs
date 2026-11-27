@@ -30,6 +30,7 @@ pub enum Site {
     Dropbox,
     OneDrive,
     MediaFire,
+    Mega,
 }
 
 impl Site {
@@ -40,6 +41,7 @@ impl Site {
             Self::Dropbox => "Dropbox",
             Self::OneDrive => "OneDrive",
             Self::MediaFire => "MediaFire",
+            Self::Mega => "MEGA",
         }
     }
 }
@@ -47,6 +49,8 @@ impl Site {
 /// The file a share link leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
+    /// The key to decrypt the file with, for a site that sends it encrypted.
+    pub cipher: Option<Cipher>,
     pub url: String,
     /// The name the site gives the file, when the file's own answer may not.
     pub name: Option<String>,
@@ -72,6 +76,9 @@ pub fn site_of(address: &str) -> Option<Site> {
             .then_some(Site::Dropbox),
         "1drv.ms" | "onedrive.live.com" => Some(Site::OneDrive),
         "www.mediafire.com" | "mediafire.com" => mediafire_key(&url).map(|_| Site::MediaFire),
+        "mega.nz" | "www.mega.nz" | "mega.co.nz" | "www.mega.co.nz" => {
+            mega_target(&url).map(|_| Site::Mega)
+        }
         _ if host.ends_with(".sharepoint.com") && is_sharepoint_share(path) => Some(Site::OneDrive),
         _ => None,
     }
@@ -89,7 +96,9 @@ pub async fn resolve(
         Some(Site::Dropbox) => dropbox(client, &url, headers).await,
         Some(Site::OneDrive) => onedrive(client, &url, headers).await,
         Some(Site::MediaFire) => mediafire(client, &url, headers).await,
+        Some(Site::Mega) => mega(client, &url).await,
         None => Ok(Resolved {
+            cipher: None,
             url: address.to_owned(),
             name: None,
         }),
@@ -179,6 +188,7 @@ async fn google_drive(
                 _ => "pptx",
             };
             return Ok(Resolved {
+                cipher: None,
                 url: format!("{scheme}://docs.google.com/{kind}/d/{id}/export?format={format}"),
                 name: None,
             });
@@ -217,6 +227,7 @@ async fn google_drive(
         drop(response);
         return if ok {
             Ok(Resolved {
+                cipher: None,
                 url: direct,
                 name: None,
             })
@@ -244,6 +255,7 @@ fn drive_page(page: &str, base: &Url) -> Result<Resolved, Problem> {
             .and_then(|part| between(part, "\">", "</a>"))
             .map(decode_entities);
         return Ok(Resolved {
+            cipher: None,
             url: url.into(),
             name,
         });
@@ -289,6 +301,7 @@ async fn dropbox(client: &Client, url: &Url, headers: &HeaderMap) -> Result<Reso
         return Err(Problem::from_status(status, response.headers()));
     }
     Ok(Resolved {
+        cipher: None,
         url: direct.into(),
         name: None,
     })
@@ -350,6 +363,7 @@ async fn onedrive(client: &Client, url: &Url, headers: &HeaderMap) -> Result<Res
             return Err(not_shared());
         }
         return Ok(Resolved {
+            cipher: None,
             url: direct.into(),
             name: None,
         });
@@ -364,6 +378,7 @@ async fn onedrive(client: &Client, url: &Url, headers: &HeaderMap) -> Result<Res
     let response = first_look(client, &api, headers).await?;
     if response.status().is_success() && !is_html(&response) {
         return Ok(Resolved {
+            cipher: None,
             url: api,
             name: None,
         });
@@ -381,6 +396,7 @@ async fn onedrive(client: &Client, url: &Url, headers: &HeaderMap) -> Result<Res
         let response = first_look(client, direct.as_str(), headers).await?;
         if response.status().is_success() && !is_html(&response) {
             return Ok(Resolved {
+                cipher: None,
                 url: direct.into(),
                 name: None,
             });
@@ -442,6 +458,7 @@ async fn mediafire(client: &Client, url: &Url, headers: &HeaderMap) -> Result<Re
     // A file that's no page at all is the file itself.
     if !is_html(&response) {
         return Ok(Resolved {
+            cipher: None,
             url: final_url.into(),
             name: None,
         });
@@ -480,7 +497,236 @@ fn mediafire_page(page: &str, base: &Url) -> Result<Resolved, Problem> {
         .map(|text| decode_entities(text.trim()))
         .filter(|text| !text.is_empty());
     Ok(Resolved {
+        cipher: None,
         url: url.into(),
+        name,
+    })
+}
+
+// ---------------------------------------------------------------------------------------
+// MEGA
+
+/// AES-128 in counter mode, as MEGA encrypts its files: the counter is the nonce from the
+/// link, then the block's number. Any part of a file can be decrypted on its own, so a
+/// file still comes in pieces over several connections, and resumes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Cipher {
+    key: [u8; 16],
+    nonce: [u8; 8],
+}
+
+impl std::fmt::Debug for Cipher {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The key is never written out, not even into a log.
+        formatter.write_str("Cipher")
+    }
+}
+
+impl Cipher {
+    /// The key and nonce from the 32 bytes after a MEGA link's `#`.
+    pub fn from_link_key(link_key: &[u8; 32]) -> Self {
+        let mut key = [0u8; 16];
+        for (index, byte) in key.iter_mut().enumerate() {
+            *byte = link_key[index] ^ link_key[index + 16];
+        }
+        let mut nonce = [0u8; 8];
+        nonce.copy_from_slice(&link_key[16..24]);
+        Self { key, nonce }
+    }
+
+    /// Decrypts (or encrypts: it's the same) `data`, which sits `offset` bytes into the
+    /// file.
+    pub fn apply(&self, data: &mut [u8], offset: u64) {
+        use aes::cipher::{BlockCipherEncrypt, KeyInit};
+        let cipher = aes::Aes128::new(&self.key.into());
+        let mut block_number = offset / 16;
+        let mut skip = (offset % 16) as usize;
+        let mut done = 0;
+        while done < data.len() {
+            let mut counter = [0u8; 16];
+            counter[..8].copy_from_slice(&self.nonce);
+            counter[8..].copy_from_slice(&block_number.to_be_bytes());
+            let mut keystream = aes::Block::from(counter);
+            cipher.encrypt_block(&mut keystream);
+            for byte in keystream.iter().skip(skip) {
+                if done == data.len() {
+                    break;
+                }
+                data[done] ^= byte;
+                done += 1;
+            }
+            skip = 0;
+            block_number += 1;
+        }
+    }
+
+    /// Reads a file's attributes, which MEGA keeps encrypted with the same key, in CBC with
+    /// no IV: `MEGA{"n":"name",…}`, padded with zeros. Returns the name.
+    fn file_name(&self, attributes: &str) -> Option<String> {
+        use aes::cipher::{BlockCipherDecrypt, KeyInit};
+        let mut bytes = URL_SAFE_NO_PAD
+            .decode(attributes.trim_end_matches('='))
+            .ok()?;
+        if bytes.is_empty() || bytes.len() % 16 != 0 {
+            return None;
+        }
+        let cipher = aes::Aes128::new(&self.key.into());
+        let mut previous = [0u8; 16];
+        for chunk in bytes.chunks_mut(16) {
+            let encrypted: [u8; 16] = (&*chunk).try_into().ok()?;
+            let mut block = aes::Block::from(encrypted);
+            cipher.decrypt_block(&mut block);
+            for (index, byte) in chunk.iter_mut().enumerate() {
+                *byte = block[index] ^ previous[index];
+            }
+            previous = encrypted;
+        }
+        let end = bytes
+            .iter()
+            .rposition(|byte| *byte != 0)
+            .map_or(0, |last| last + 1);
+        let text = std::str::from_utf8(&bytes[..end]).ok()?;
+        let value: serde_json::Value = serde_json::from_str(text.strip_prefix("MEGA")?).ok()?;
+        value
+            .get("n")?
+            .as_str()
+            .map(str::to_owned)
+            .filter(|name| !name.is_empty())
+    }
+}
+
+/// What a MEGA link names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MegaTarget {
+    /// A file, by its handle, with the key from the link.
+    File {
+        handle: String,
+        key: [u8; 32],
+    },
+    Folder,
+}
+
+/// Reads `mega.nz/file/HANDLE#KEY`, and the older `mega.nz/#!HANDLE!KEY`. Folders are
+/// `/folder/…` or `#F!…`.
+fn mega_target(url: &Url) -> Option<MegaTarget> {
+    let fragment = url.fragment().unwrap_or_default();
+    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let (handle, key) = match segments.as_slice() {
+        ["file", handle] => (
+            (*handle).to_owned(),
+            fragment.split('/').next().unwrap_or_default().to_owned(),
+        ),
+        ["folder", ..] => return Some(MegaTarget::Folder),
+        [] if fragment.starts_with("F!") => return Some(MegaTarget::Folder),
+        [] => {
+            let rest = fragment.strip_prefix('!')?;
+            let (handle, key) = rest.split_once('!')?;
+            (handle.to_owned(), key.to_owned())
+        }
+        _ => return None,
+    };
+    let valid = |text: &str| {
+        !text.is_empty()
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    };
+    if !valid(&handle) || !valid(&key) {
+        return None;
+    }
+    let bytes = URL_SAFE_NO_PAD.decode(key.trim_end_matches('=')).ok()?;
+    let key: [u8; 32] = bytes.try_into().ok()?;
+    Some(MegaTarget::File { handle, key })
+}
+
+/// MEGA's error numbers, in the user's words.
+fn mega_error(code: i64) -> Problem {
+    match code {
+        -3 | -4 => Problem::retry(text!("MEGA is busy; trying again")),
+        -9 => Problem::Fatal(text!("MEGA has no such file: it may have been removed")),
+        -11 | -16 => Problem::Fatal(text!(
+            "MEGA won't hand out this file: it has been taken down, or made private"
+        )),
+        -17 | -18 => Problem::Fatal(text!(
+            "MEGA won't hand out this file for now, because the free transfer allowance is used up; try again later"
+        )),
+        code => Problem::Fatal(text!("MEGA answered with error {code}")),
+    }
+}
+
+async fn mega(client: &Client, url: &Url) -> Result<Resolved, Problem> {
+    let (handle, key) = match mega_target(url) {
+        Some(MegaTarget::File { handle, key }) => (handle, key),
+        Some(MegaTarget::Folder) => {
+            return Err(Problem::Fatal(text!(
+                "a MEGA folder can't be downloaded as one; open it and add its files"
+            )));
+        }
+        None => {
+            return Err(Problem::Fatal(text!(
+                "this MEGA link has no key, so its file can't be read"
+            )));
+        }
+    };
+    let cipher = Cipher::from_link_key(&key);
+
+    // MEGA's own API, as its site asks it. The key never leaves this computer: only the
+    // file's handle is sent.
+    let scheme = url.scheme();
+    let sequence = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |since| since.as_millis() % 1_000_000_000);
+    let api = format!("{scheme}://g.api.mega.co.nz/cs?id={sequence}");
+    let secure = if scheme == "https" { 2 } else { 0 };
+    let request = serde_json::json!([{ "a": "g", "g": 1, "ssl": secure, "p": handle }]);
+    let response = client
+        .post(api)
+        .header(CONTENT_TYPE, "application/json")
+        .body(request.to_string())
+        .send()
+        .await
+        .map_err(Problem::from_request)?;
+    if !response.status().is_success() {
+        return Err(Problem::from_status(response.status(), response.headers()));
+    }
+    let unreadable = || Problem::retry(text!("MEGA's answer couldn't be read"));
+    let answer: serde_json::Value =
+        serde_json::from_str(&read_page(response).await?).map_err(|_| unreadable())?;
+    let first = match &answer {
+        serde_json::Value::Array(items) => items.first().cloned(),
+        other => Some(other.clone()),
+    };
+    let file = match first {
+        Some(serde_json::Value::Number(code)) => {
+            return Err(mega_error(code.as_i64().unwrap_or(-1)));
+        }
+        Some(file @ serde_json::Value::Object(_)) => file,
+        _ => return Err(unreadable()),
+    };
+    let Some(address) = file
+        .get("g")
+        .and_then(serde_json::Value::as_str)
+        .filter(|address| address.starts_with("http"))
+    else {
+        let code = file
+            .get("e")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(-9);
+        return Err(mega_error(code));
+    };
+    let name = file
+        .get("at")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|attributes| cipher.file_name(attributes));
+    if name.is_none() {
+        // The wrong key opens nothing, and the name is where that shows.
+        return Err(Problem::Fatal(text!(
+            "this MEGA link's key doesn't fit its file"
+        )));
+    }
+    Ok(Resolved {
+        cipher: Some(cipher),
+        url: address.to_owned(),
         name,
     })
 }
@@ -610,6 +856,92 @@ fn decode_entities(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The test key: bytes 0 to 31, as the test server's stand-in for MEGA uses.
+    const TEST_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
+    fn counting_key() -> [u8; 32] {
+        let mut key = [0u8; 32];
+        for (index, byte) in key.iter_mut().enumerate() {
+            *byte = index as u8;
+        }
+        key
+    }
+
+    #[test]
+    fn mega_links_are_read_old_and_new() {
+        let new = url(&format!("https://mega.nz/file/TestFile01#{TEST_KEY}"));
+        let Some(MegaTarget::File { handle, key }) = mega_target(&new) else {
+            panic!("not read");
+        };
+        assert_eq!(handle, "TestFile01");
+        assert_eq!(key, counting_key());
+        let old = url(&format!("https://mega.nz/#!TestFile01!{TEST_KEY}"));
+        assert!(matches!(mega_target(&old), Some(MegaTarget::File { .. })));
+        assert_eq!(
+            mega_target(&url("https://mega.nz/folder/abc#def")),
+            Some(MegaTarget::Folder)
+        );
+        assert_eq!(
+            mega_target(&url("https://mega.nz/#F!abc!def")),
+            Some(MegaTarget::Folder)
+        );
+        assert_eq!(mega_target(&url("https://mega.nz/file/TestFile01")), None);
+        assert_eq!(
+            mega_target(&url("https://mega.nz/file/TestFile01#short")),
+            None
+        );
+        assert_eq!(
+            site_of(&format!("https://mega.nz/file/TestFile01#{TEST_KEY}")),
+            Some(Site::Mega)
+        );
+        assert_eq!(site_of("https://mega.nz/"), None);
+    }
+
+    #[test]
+    fn mega_decryption_works_from_any_offset() {
+        let cipher = Cipher::from_link_key(&counting_key());
+        let plain: Vec<u8> = (0..1000u32).map(|n| (n * 7 % 256) as u8).collect();
+        let mut whole = plain.clone();
+        cipher.apply(&mut whole, 0);
+        assert_ne!(whole, plain);
+        // Any piece, decrypted on its own, comes out the same.
+        for (start, end) in [(0, 1000), (5, 21), (16, 32), (31, 999), (999, 1000)] {
+            let mut piece = whole[start..end].to_vec();
+            cipher.apply(&mut piece, start as u64);
+            assert_eq!(piece, plain[start..end], "{start}..{end}");
+        }
+        assert_eq!(format!("{cipher:?}"), "Cipher");
+    }
+
+    #[test]
+    fn mega_file_names_are_decrypted() {
+        use aes::cipher::{BlockCipherEncrypt, KeyInit};
+        let cipher = Cipher::from_link_key(&counting_key());
+        // Encrypted as MEGA does: CBC with no IV, padded with zeros.
+        let mut plain = br#"MEGA{"n":"Holiday film.mp4","c":"x"}"#.to_vec();
+        plain.resize(plain.len().div_ceil(16) * 16, 0);
+        let aes = aes::Aes128::new(&cipher.key.into());
+        let mut previous = [0u8; 16];
+        let mut encrypted = Vec::new();
+        for chunk in plain.chunks(16) {
+            let mut block = [0u8; 16];
+            for index in 0..16 {
+                block[index] = chunk[index] ^ previous[index];
+            }
+            let mut block = aes::Block::from(block);
+            aes.encrypt_block(&mut block);
+            previous = block.into();
+            encrypted.extend_from_slice(&previous);
+        }
+        let attributes = URL_SAFE_NO_PAD.encode(&encrypted);
+        assert_eq!(
+            cipher.file_name(&attributes).as_deref(),
+            Some("Holiday film.mp4")
+        );
+        let wrong = Cipher::from_link_key(&[9u8; 32]);
+        assert_eq!(wrong.file_name(&attributes), None);
+    }
+
     use super::*;
 
     fn url(text: &str) -> Url {

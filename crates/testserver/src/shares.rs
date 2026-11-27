@@ -42,6 +42,7 @@ pub fn is_share_host(host: &str) -> bool {
             | "contoso-my.sharepoint.com"
             | "www.mediafire.com"
             | "download1234.mediafire.com"
+            | "gfs.userstorage.mega.co.nz"
     )
 }
 
@@ -97,6 +98,10 @@ pub fn reply(host: &str, path: &str, query: &str) -> Reply {
         }
         "www.mediafire.com" => mediafire(path),
         "download1234.mediafire.com" => file("2M.bin", "seed=8"),
+        "gfs.userstorage.mega.co.nz" => match crate::mega::file_for(path) {
+            Some((name, query)) => file(name, query),
+            None => Reply::Status(404),
+        },
         _ => Reply::Status(404),
     }
 }

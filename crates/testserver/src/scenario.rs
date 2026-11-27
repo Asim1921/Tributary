@@ -60,6 +60,8 @@ pub struct Scenario {
     pub require_cookie: Option<String>,
     pub require_referer: Option<String>,
     pub filename: Option<String>,
+    /// Sends the file encrypted as MEGA's file servers do, with the test key.
+    pub encrypt: bool,
     pub basic: Option<String>,
     pub digest: Option<String>,
 }
@@ -89,6 +91,7 @@ impl Scenario {
             require_cookie: None,
             require_referer: None,
             filename: None,
+            encrypt: false,
             basic: None,
             digest: None,
         };
@@ -120,6 +123,7 @@ impl Scenario {
                 "basic" => scenario.basic = Some(decode(key, value)?),
                 "digest" => scenario.digest = Some(decode(key, value)?),
                 "filename" => scenario.filename = Some(header_safe(key, decode(key, value)?)?),
+                "encrypt" => scenario.encrypt = value == "1",
                 _ => return Err(format!("unknown option `{key}`")),
             }
         }

@@ -154,6 +154,8 @@ pub struct Remote {
     /// Other servers with the same file, as the server names them with
     /// `Link: <…>; rel=duplicate` (RFC 6249).
     pub mirrors: Vec<String>,
+    /// The key to decrypt the file with, for a share site that sends it encrypted.
+    pub cipher: Option<crate::share::Cipher>,
 }
 
 /// The most mirrors used for one download.
@@ -303,6 +305,7 @@ pub async fn probe(
     let mirrors = duplicates(response_headers, response.url());
     let remote = Remote {
         mirrors,
+        cipher: None,
         url: response.url().to_string(),
         size,
         ranged,
@@ -338,6 +341,7 @@ mod tests {
             suggested_name: None,
             content_type: None,
             mirrors: Vec::new(),
+            cipher: None,
         }
     }
 

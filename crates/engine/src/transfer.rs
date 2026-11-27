@@ -74,6 +74,8 @@ pub struct Job {
     pub ftp: Option<FtpTarget>,
     /// Other servers with the same file, which take some of the parts.
     pub mirrors: Vec<Mirror>,
+    /// Decrypts what arrives, for a file a share site sends encrypted.
+    pub cipher: Option<crate::share::Cipher>,
     /// Connections open to the download's own address.
     pub main_active: AtomicUsize,
 }
@@ -202,10 +204,15 @@ impl Job {
     /// Writes out `buffer` at `offset`, off the async threads, leaving it empty.
     async fn write(&self, buffer: &mut Vec<u8>, offset: u64) -> Result<(), Problem> {
         let file = Arc::clone(&self.file);
-        let data = std::mem::take(buffer);
+        let mut data = std::mem::take(buffer);
         let count = data.len() as u64;
+        let cipher = self.cipher;
 
         let result = tokio::task::spawn_blocking(move || {
+            // Decrypted by its place in the file, so pieces can arrive in any order.
+            if let Some(cipher) = cipher {
+                cipher.apply(&mut data, offset);
+            }
             let written = file.write_at(&data, offset);
             (written, data)
         })

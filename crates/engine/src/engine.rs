@@ -1347,6 +1347,7 @@ async fn probe_once(
         if let Some(name) = shared.as_ref().and_then(|resolved| resolved.name.clone()) {
             probed.0.suggested_name = Some(name);
         }
+        probed.0.cipher = shared.as_ref().and_then(|resolved| resolved.cipher);
         probed
     };
 
@@ -1543,6 +1544,7 @@ async fn attempt(
         url: remote.url.clone(),
         headers,
         mirrors,
+        cipher: remote.cipher,
         main_active: std::sync::atomic::AtomicUsize::new(0),
         if_range: remote.if_range().map(str::to_owned),
         etag: remote.etag.clone(),

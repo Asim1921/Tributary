@@ -340,6 +340,7 @@ pub async fn probe(target: &FtpTarget) -> Result<Remote, Problem> {
         suggested_name: name::from_url(&target.url),
         content_type: None,
         mirrors: Vec::new(),
+        cipher: None,
     })
 }
 

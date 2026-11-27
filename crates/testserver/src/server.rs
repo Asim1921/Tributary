@@ -20,7 +20,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use crate::content;
 use crate::http::{RangeRequest, RequestHead, parse_range, reason};
 use crate::scenario::{Scenario, with_redirects};
-use crate::{embed, shares, streams, website};
+use crate::{embed, mega, shares, streams, website};
 
 const MAX_HEAD_BYTES: usize = 64 << 10;
 const MAX_CHUNK_BYTES: u64 = 64 << 10;
@@ -338,6 +338,11 @@ async fn serve_connection(state: Arc<State>, mut stream: TcpStream, peer: Socket
         };
 
         request_on_connection += 1;
+        // MEGA's API is asked with a POST. Any other is refused below, as before.
+        if head.method == "POST" && head.target.starts_with("http://g.api.mega.co.nz/cs") {
+            answer_post(&mut stream, &head, &mut pending).await;
+            return;
+        }
         let sequence = state.next_request.fetch_add(1, Ordering::Relaxed);
         let arrived = Instant::now();
         let at_ms = arrived.duration_since(state.started).as_millis() as u64;
@@ -367,6 +372,34 @@ async fn serve_connection(state: Arc<State>, mut stream: TcpStream, peer: Socket
             return;
         }
     }
+}
+
+/// Answers a POST: only MEGA's API, reached through this server as a proxy, takes one.
+async fn answer_post(stream: &mut TcpStream, head: &RequestHead, pending: &mut Vec<u8>) {
+    let length: usize = head
+        .header("content-length")
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0)
+        .min(64 << 10);
+    while pending.len() < length {
+        let mut chunk = [0u8; 4096];
+        match stream.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(count) => pending.extend_from_slice(&chunk[..count]),
+        }
+    }
+    let body = String::from_utf8_lossy(&pending[..length.min(pending.len())]).into_owned();
+    let for_mega = head.target.starts_with("http://g.api.mega.co.nz/cs");
+    let (status, answer) = if for_mega {
+        ("200 OK", mega::api_answer(&body))
+    } else {
+        ("405 Method Not Allowed", String::new())
+    };
+    let reply = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+        answer.len()
+    );
+    let _ = stream.write_all(reply.as_bytes()).await;
 }
 
 /// Reads up to the blank line that ends a request head. `None` means the client closed.
@@ -792,6 +825,7 @@ async fn serve_file(
         .drop_after
         .filter(|&limit| limit < length && state.claim_drop(&head.target, scenario.drop_times));
     let plan = BodyPlan {
+        encrypt: scenario.encrypt,
         seed,
         start,
         length,
@@ -804,6 +838,7 @@ async fn serve_file(
 }
 
 struct BodyPlan {
+    encrypt: bool,
     seed: u64,
     start: u64,
     length: u64,
@@ -828,6 +863,9 @@ async fn send_body(stream: &mut TcpStream, plan: BodyPlan) -> (u64, Outcome) {
         let until_stop = plan.drop_at.unwrap_or(plan.length).min(plan.length) - sent;
         let count = until_stop.min(chunk_limit) as usize;
         content::fill(plan.seed, plan.start + sent, &mut buffer[..count]);
+        if plan.encrypt {
+            mega::encrypt(&mut buffer[..count], plan.start + sent);
+        }
 
         let written = if plan.chunked {
             write_chunk(stream, &buffer[..count]).await

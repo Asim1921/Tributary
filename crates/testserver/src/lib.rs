@@ -11,6 +11,7 @@ pub mod content;
 pub mod embed;
 pub mod ftp;
 pub mod http;
+pub mod mega;
 pub mod scenario;
 pub mod server;
 pub mod shares;

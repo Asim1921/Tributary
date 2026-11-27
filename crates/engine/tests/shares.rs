@@ -295,3 +295,57 @@ async fn inspecting_a_share_link_tells_the_files_name_and_size() {
         .await;
     assert!(matches!(refused, Err(Error::Request(reason)) if reason.contains("too many people")));
 }
+
+/// The test server's MEGA key: the bytes 0 to 31.
+const MEGA_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mega_file_is_decrypted_as_it_comes_over_several_connections() {
+    let setup = setup().await;
+    let link = format!("http://mega.nz/file/TestFile01#{MEGA_KEY}");
+    let download = setup.download(&link, vec![]).await;
+    assert_file(&download, "Holiday film.mp4", 21, 3 * MIB);
+
+    let pieces = setup
+        .targets()
+        .iter()
+        .filter(|target| target.starts_with("http://gfs.userstorage.mega.co.nz/"))
+        .count();
+    assert!(pieces > 2, "{pieces} requests for the file");
+    // The key stays on this computer: only the file's handle goes to MEGA.
+    assert!(
+        !setup
+            .targets()
+            .iter()
+            .any(|target| target.contains(MEGA_KEY))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mega_refusals_are_explained_not_worked_around() {
+    let setup = setup().await;
+    let cases = [
+        (
+            format!("http://mega.nz/file/Taken01#{MEGA_KEY}"),
+            "taken down",
+        ),
+        (
+            format!("http://mega.nz/file/Quota01#{MEGA_KEY}"),
+            "free transfer allowance",
+        ),
+        (
+            format!("http://mega.nz/file/Missing01#{MEGA_KEY}"),
+            "no such file",
+        ),
+        ("http://mega.nz/folder/abc#def".to_owned(), "folder"),
+        // Another key opens nothing.
+        (
+            "http://mega.nz/file/TestFile01#CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk".to_owned(),
+            "key doesn't fit",
+        ),
+    ];
+    for (link, words) in cases {
+        let download = setup.download(&link, vec![]).await;
+        assert_failed_with(&download, words);
+    }
+}

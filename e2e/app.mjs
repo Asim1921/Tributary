@@ -784,6 +784,24 @@ try {
       await page.getByRole('button', { name: 'Start now' }).click();
       await rowFor(page, 'large.bin').getByText('Complete').waitFor();
       assert.equal(await sha256(join(downloadDir, 'large.bin')), execFileSync(SERVER, ['sha256', '3M.bin', '12'], { encoding: 'utf8' }).trim());
+
+      // A MEGA link: its name and file come encrypted, and are read with the key after #.
+      const mega = 'http://mega.nz/file/TestFile01#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
+      await page.getByRole('button', { name: 'Link Collector' }).click();
+      await page.locator('#collector-text').fill(mega);
+      await page.getByRole('button', { name: 'Add links' }).click();
+      const megaLink = page.locator(`#collector-packages li[data-url="${mega}"]`);
+      await megaLink.getByText('Online').waitFor({ timeout: 15000 });
+      await megaLink.getByText('Holiday film.mp4').waitFor();
+      await megaLink.getByText('MEGA', { exact: true }).waitFor();
+      await page.locator('#collector-folder').fill(downloadDir);
+      await page.locator('#collector-package-folders').uncheck();
+      await page.getByRole('button', { name: 'Start now' }).click();
+      await rowFor(page, 'Holiday film.mp4').getByText('Complete').waitFor();
+      assert.equal(
+        await sha256(join(downloadDir, 'Holiday film.mp4')),
+        execFileSync(SERVER, ['sha256', '3M.bin', '21'], { encoding: 'utf8' }).trim(),
+      );
     } finally {
       await inOptions('Proxy', () => page.getByLabel('Connect through').selectOption('system'));
     }

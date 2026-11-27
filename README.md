@@ -70,10 +70,11 @@ For many links at once, open **Link Collector** on the toolbar, or **Many links�
 
 ## Cloud storage links
 
-Public share links from **Google Drive**, **Dropbox**, **OneDrive** (with SharePoint and work accounts) and **MediaFire** lead to a page about the file rather than the file. Tributary turns each into the file itself, every time the download starts or resumes, so it can use several connections and resume as with any other file. The share link stays the download's address, because the file's own address on these sites often expires within hours. They work in **Add URL**, the Link Collector and from the browser.
+Public share links from **Google Drive**, **Dropbox**, **OneDrive** (with SharePoint and work accounts), **MediaFire** and **MEGA** lead to a page about the file rather than the file. Tributary turns each into the file itself, every time the download starts or resumes, so it can use several connections and resume as with any other file. The share link stays the download's address, because the file's own address on these sites often expires within hours. They work in **Add URL**, the Link Collector and from the browser.
 
 - **Google Drive**: a file too large for Google to scan for viruses is downloaded anyway, as its **Download anyway** button would. Google Docs, Sheets and Slides are saved as Word, Excel and PowerPoint files. A folder can't be downloaded as one: open it and add its files.
 - **Dropbox**: a shared folder comes as a ZIP.
+- **MEGA**: files come encrypted, and the key is the part of the link after `#`. Tributary asks MEGA's API for the file with its handle alone, so the key never leaves your computer, and decrypts each piece as it arrives, so a MEGA file still downloads over several connections and resumes. Both `mega.nz/file/…#…` and the older `mega.nz/#!…!…` links work; a folder link has to be opened and its files added. When MEGA's free transfer allowance is used up, Tributary says so and leaves it: it doesn't get around the limit. MEGA's own integrity check (its MAC) isn't checked yet; add a checksum if the sharer gives one.
 - **Only what's shared with anyone who has the link.** A private file, one that needs a login, and Google Drive's "too many people have downloaded this file recently" are explained and left alone. Tributary never gets past a login, a captcha or a site's limits.
 - Cookies and logins for the share site aren't sent on to the server holding the file.
 
