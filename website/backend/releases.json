@@ -1,6 +1,30 @@
 {
   "releases": [
     {
+      "version": "1.4.1",
+      "file": "Tributary_1.4.1_x64-setup.exe",
+      "size": 9549158,
+      "sha256": "ac1969c0a25a92ee4740bf2f085a6ead64521367497d5420b8f30f43048a6623",
+      "published": "2026-11-28",
+      "notes": [
+        "Collects many links at once in the Link Collector: paste any text, and each link is checked before anything downloads, with the parts of a split archive kept together.",
+        "Downloads public Google Drive, Dropbox, OneDrive, MediaFire and MEGA links as the files they share, over several connections and with resume.",
+        "Unpacks ZIP, 7z, RAR and tar archives once they are in, split sets included, trying your saved passwords and refusing anything that would leave its folder.",
+        "Runs your own rules on finished downloads: rename, move, unpack, convert, check a published checksum, or run a program.",
+        "Converts video and sound with ready-made choices: MP4, MP3, a size for phones, a smaller file, or a GIF of a part.",
+        "Lets you watch a video while it downloads, fetching its end and its start first.",
+        "Finds a gallery's full-size pictures with gallery-dl on sites whose pages only show previews, and says when a file was downloaded before.",
+        "Works as a remote from your phone: see every download, stop, carry on or remove it, run queues and set the speed limit. Programs made for aria2, such as AriaNg, can control it too."
+      ],
+      "requirements": [
+        "Windows 10 or 11, 64-bit",
+        "Installs for your user only; no administrator rights needed",
+        "Microsoft Edge WebView2 (part of Windows 11; the installer fetches it if it is missing)",
+        "Chrome or Edge for the browser extension (optional)"
+      ],
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSeENvdVh0bFlDK051cFJad25NRVJHUzlsMVpKV3JUNGhaRVNWc2dKOUQ4V0pQMHJXN0IvanNEQngzUDJZb0NmKzMxZ1JqV2pwd0ZyR3dxQlJCY2lUQ0MrVDRDakVDeGdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1ODgwMzM2CWZpbGU6VHJpYnV0YXJ5XzEuNC4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjQuMQptbXlYa2pzN0ZNclMxdkd3R09HNzJuaS9vRWlId1ZZMUxmb3UySitBTEYxS1JsTGJjRExwUElXZFloODJQNEpBY1FKVDF6a044Qm1XdFNXMEYwZTlBQT09Cg=="
+    },
+    {
       "version": "0.3.0",
       "file": "Tributary_0.3.0_x64-setup.exe",
       "size": 8588656,

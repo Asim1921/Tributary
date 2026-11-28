@@ -10,21 +10,21 @@ export const site = {
 } as const;
 
 export const facts = {
-  fallbackVersion: "0.3.0",
-  fallbackFile: "Tributary_0.3.0_x64-setup.exe",
+  fallbackVersion: "1.4.1",
+  fallbackFile: "Tributary_1.4.1_x64-setup.exe",
   requirements: [
     "Windows 10 or 11, 64-bit",
     "Installs for your user only, so it needs no administrator rights",
     "Microsoft Edge WebView2, which is part of Windows 11; the installer fetches it if it's missing",
   ],
   builtWith: ["Rust", "Tauri", "Svelte"],
-  /** Accurate on 2026-11-21. */
+  /** Accurate on 2026-11-28. */
   proof: {
-    rustTests: 691,
-    interfaceTests: 240,
-    endToEndSteps: 78,
+    rustTests: 782,
+    interfaceTests: 252,
+    endToEndSteps: 97,
     browsers: ["Chrome", "Edge"],
-    checkedOn: "2026-11-21",
+    checkedOn: "2026-11-28",
   },
   history: [
     {

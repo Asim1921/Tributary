@@ -361,6 +361,16 @@ export const es: Words = {
     releasedOn: "Publicada como versión {version} el {date}",
     getIt: "Consíguela, con su suma y los pasos de instalación",
     notes: {
+      "1.4.1": [
+        "Reúne muchos enlaces a la vez en el Recolector de enlaces: pega cualquier texto y cada enlace se comprueba antes de descargar nada, con las partes de un archivo dividido juntas.",
+        "Descarga enlaces públicos de Google Drive, Dropbox, OneDrive, MediaFire y MEGA como los archivos que comparten, por varias conexiones y con reanudación.",
+        "Descomprime archivos ZIP, 7z, RAR y tar al terminar, también los divididos, probando tus contraseñas guardadas y rechazando todo lo que saldría de su carpeta.",
+        "Aplica tus propias reglas a las descargas terminadas: cambiar el nombre, mover, descomprimir, convertir, comprobar una suma publicada o ejecutar un programa.",
+        "Convierte vídeo y sonido con opciones listas: MP4, MP3, un tamaño para móviles, un archivo más pequeño o un GIF de una parte.",
+        "Te deja ver un vídeo mientras se descarga, trayendo primero su final y su principio.",
+        "Encuentra las imágenes a tamaño completo de una galería con gallery-dl en sitios cuyas páginas solo muestran miniaturas, y avisa cuando un archivo ya se descargó antes.",
+        "Funciona como mando a distancia desde tu móvil: ve cada descarga, detenla, continúala o quítala, gestiona las colas y fija el límite de velocidad. Los programas hechos para aria2, como AriaNg, también pueden controlarlo.",
+      ],
       "0.3.0": [
         "Descarga torrents y enlaces magnet: eliges qué archivos obtener, y deja de compartir al terminar salvo que le pidas compartir tanto como recibió.",
         "Habla urdu, árabe, hindi y español además de inglés, de derecha a izquierda en urdu y árabe, y sigue el idioma de Windows hasta que elijas otro.",

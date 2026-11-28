@@ -40,6 +40,16 @@ $requirements = @(
 )
 
 $notesByVersion = @{
+    '1.4.1' = @(
+        'Collects many links at once in the Link Collector: paste any text, and each link is checked before anything downloads, with the parts of a split archive kept together.',
+        'Downloads public Google Drive, Dropbox, OneDrive, MediaFire and MEGA links as the files they share, over several connections and with resume.',
+        'Unpacks ZIP, 7z, RAR and tar archives once they are in, split sets included, trying your saved passwords and refusing anything that would leave its folder.',
+        'Runs your own rules on finished downloads: rename, move, unpack, convert, check a published checksum, or run a program.',
+        'Converts video and sound with ready-made choices: MP4, MP3, a size for phones, a smaller file, or a GIF of a part.',
+        'Lets you watch a video while it downloads, fetching its end and its start first.',
+        'Finds a gallery''s full-size pictures with gallery-dl on sites whose pages only show previews, and says when a file was downloaded before.',
+        'Works as a remote from your phone: see every download, stop, carry on or remove it, run queues and set the speed limit. Programs made for aria2, such as AriaNg, can control it too.'
+    )
     # The first release since 0.1.0 to be published, so its notes cover 0.2.0 as well.
     '0.3.0' = @(
         'Downloads torrents and magnet links: you choose which files to get, and it stops sharing when done unless you ask it to share as much as it got.',
